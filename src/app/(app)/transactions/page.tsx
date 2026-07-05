@@ -408,9 +408,30 @@ export default function TransactionsPage() {
                   <p className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
                     {formatRelative(date)}
                   </p>
-                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                    {grouped[date].length} transaksi
-                  </p>
+                  <div className="flex items-center gap-3">
+                    {(() => {
+                      const incomeTotal = grouped[date]
+                        .filter((tx) => tx.type === 'income')
+                        .reduce((sum, tx) => sum + tx.amount, 0)
+                      const expenseTotal = grouped[date]
+                        .filter((tx) => tx.type === 'expense')
+                        .reduce((sum, tx) => sum + tx.amount, 0)
+                      return (
+                        <>
+                          {incomeTotal > 0 && (
+                            <p className="text-xs font-medium" style={{ color: 'var(--green-500)' }}>
+                              +{formatIDR(incomeTotal)}
+                            </p>
+                          )}
+                          {expenseTotal > 0 && (
+                            <p className="text-xs font-medium" style={{ color: 'var(--red-500)' }}>
+                              -{formatIDR(expenseTotal)}
+                            </p>
+                          )}
+                        </>
+                      )
+                    })()}
+                  </div>
                 </div>
                 <div
                   className="rounded-2xl overflow-hidden"
