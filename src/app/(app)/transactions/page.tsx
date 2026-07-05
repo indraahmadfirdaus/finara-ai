@@ -419,12 +419,12 @@ export default function TransactionsPage() {
                       return (
                         <>
                           {incomeTotal > 0 && (
-                            <p className="text-xs font-medium" style={{ color: 'var(--green-500)' }}>
+                            <p className="text-xs font-medium" style={{ color: 'var(--success)' }}>
                               +{formatIDR(incomeTotal)}
                             </p>
                           )}
                           {expenseTotal > 0 && (
-                            <p className="text-xs font-medium" style={{ color: 'var(--red-500)' }}>
+                            <p className="text-xs font-medium" style={{ color: 'var(--danger)' }}>
                               -{formatIDR(expenseTotal)}
                             </p>
                           )}
