@@ -4,7 +4,7 @@ import { motion } from 'framer-motion'
 import { formatIDR } from '@/lib/utils/currency'
 import ProgressBar from '@/components/shared/ProgressBar'
 
-interface BudgetItem {
+export interface BudgetItem {
   id: string
   category: string
   limit_amount: number
@@ -51,7 +51,7 @@ export default function BudgetProgress({ budgets }: BudgetProgressProps) {
               {formatIDR(b.used)} / {formatIDR(b.limit_amount)}
             </span>
           </div>
-          <ProgressBar percent={b.percent} height={5} />
+          <ProgressBar percent={b.percent} height={5} color={b.percent >= 100 ? 'var(--danger)' : b.percent >= 80 ? 'var(--warning)' : 'var(--accent)'} />
         </motion.div>
       ))}
     </motion.div>

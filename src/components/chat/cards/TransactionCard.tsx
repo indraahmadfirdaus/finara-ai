@@ -1,6 +1,7 @@
 'use client'
 
 import { motion } from 'framer-motion'
+import { ArrowDownLeft, ArrowUpRight } from 'lucide-react'
 import { formatIDR } from '@/lib/utils/currency'
 import { formatDateShort } from '@/lib/utils/date'
 
@@ -17,33 +18,33 @@ interface TransactionCardData {
 export default function TransactionCard({ data }: { data: TransactionCardData }) {
   const isIncome = data.type === 'income'
   const accentColor = isIncome ? 'var(--success)' : 'var(--danger)'
-  const borderColor = isIncome ? 'rgba(34,197,94,0.3)' : 'rgba(239,68,68,0.3)'
+  const Direction = isIncome ? ArrowDownLeft : ArrowUpRight
+  const actionLabel = { created: 'Dicatat', updated: 'Diperbarui', deleted: 'Dihapus' }
 
   return (
     <motion.div
       initial={{ y: 10, opacity: 0, scale: 0.97 }}
       animate={{ y: 0, opacity: 1, scale: 1 }}
       transition={{ type: 'spring', stiffness: 320, damping: 24 }}
-      className="mt-2 px-3 py-2.5 rounded-2xl flex items-center gap-3"
+      className="mt-2 px-4 py-3 rounded-md flex flex-wrap items-center gap-3"
       style={{
-        background: 'var(--bg-elevated)',
-        border: `1px solid ${borderColor}`,
-        borderLeft: `3px solid ${accentColor}`,
+        background: 'var(--bg-surface)',
+        border: '1px solid var(--border)',
       }}
     >
-      {/* Label + note */}
-      <div className="flex-1 min-w-0">
-        <p className="text-xs font-semibold leading-tight" style={{ color: 'var(--text-primary)' }}>
+      <Direction size={19} aria-hidden="true" style={{ color: accentColor }} />
+      <div className="flex-1 min-w-24">
+        <p className="text-sm font-semibold leading-tight">
           {data.note || data.category}
         </p>
-        <p className="text-[10px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-          {data.category}{data.date ? ` · ${formatDateShort(data.date)}` : ''}
+        <p className="metadata mt-1">
+          {data._action ? `${actionLabel[data._action]} · ` : ''}{data.category}{data.date ? ` · ${formatDateShort(data.date)}` : ''}
         </p>
       </div>
 
       {/* Amount */}
       <p
-        className="text-xs font-bold flex-shrink-0"
+        className="text-base font-bold tabular-nums"
         style={{ color: accentColor }}
       >
         {isIncome ? '+' : '-'}{formatIDR(data.amount)}

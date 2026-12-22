@@ -19,15 +19,15 @@ export default function SummaryCard({ data }: { data: SummaryCardData }) {
       initial={{ y: 20, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ type: 'spring', stiffness: 300, damping: 20 }}
-      className="rounded-xl mt-2 overflow-hidden"
-      style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)' }}
+      className="rounded-md mt-2 overflow-hidden tabular-nums"
+      style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}
     >
-      <div className="px-3 py-2 border-b" style={{ borderColor: 'var(--border)' }}>
-        <p className="text-xs font-semibold" style={{ color: 'var(--accent)' }}>
+      <div className="px-4 py-2.5 border-b" style={{ borderColor: 'var(--border)' }}>
+        <p className="metadata">
           {data.period}
         </p>
       </div>
-      <div className="p-3 space-y-2">
+      <div className="p-4 space-y-2">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5">
             <TrendingUp size={14} style={{ color: 'var(--success)' }} />
@@ -54,11 +54,11 @@ export default function SummaryCard({ data }: { data: SummaryCardData }) {
           <div className="flex items-center gap-1.5">
             <Wallet size={14} style={{ color: 'var(--accent)' }} />
             <span className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>
-              Saldo
+              Arus kas bersih
             </span>
           </div>
           <span
-            className="text-sm font-bold"
+            className="text-lg font-bold"
             style={{ color: data.balance >= 0 ? 'var(--text-primary)' : 'var(--danger)' }}
           >
             {formatIDR(data.balance)}

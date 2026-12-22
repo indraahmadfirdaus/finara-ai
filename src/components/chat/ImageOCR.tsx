@@ -14,35 +14,32 @@ type Status = 'idle' | 'loading' | 'done' | 'error'
 export default function ImageOCR({ onResult, disabled }: ImageOCRProps) {
   const fileRef = useRef<HTMLInputElement>(null)
   const cameraRef = useRef<HTMLInputElement>(null)
-  const btnRef = useRef<HTMLButtonElement>(null)
+  const attachmentRef = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<Status>('idle')
   const [preview, setPreview] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
-  // Fixed position of the menu, computed from button position
-  const [menuPos, setMenuPos] = useState<{ bottom: number; left: number } | null>(null)
-
-  // Recompute position whenever menu opens
-  useEffect(() => {
-    if (menuOpen && btnRef.current) {
-      const r = btnRef.current.getBoundingClientRect()
-      setMenuPos({
-        bottom: window.innerHeight - r.top + 8,
-        left: r.left,
-      })
-    }
-  }, [menuOpen])
-
   // Close menu on outside click
   useEffect(() => {
     if (!menuOpen) return
     function handle(e: MouseEvent) {
-      if (btnRef.current && !btnRef.current.contains(e.target as Node)) {
+      if (attachmentRef.current && !attachmentRef.current.contains(e.target as Node)) {
         setMenuOpen(false)
       }
     }
+    function closeOnEscape(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return
+      setMenuOpen(false)
+      attachmentRef.current?.querySelector('button')?.focus()
+    }
     document.addEventListener('mousedown', handle)
-    return () => document.removeEventListener('mousedown', handle)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('mousedown', handle)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
   }, [menuOpen])
+
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
 
   async function processFile(file: File) {
     setMenuOpen(false)
@@ -81,14 +78,13 @@ export default function ImageOCR({ onResult, disabled }: ImageOCRProps) {
   }
 
   return (
-    <div className="relative flex-shrink-0">
+    <div ref={attachmentRef} className="relative flex-shrink-0">
       {/* Hidden file inputs */}
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
       <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleFile} />
 
       {/* Trigger button */}
       <motion.button
-        ref={btnRef}
         type="button"
         disabled={disabled || status === 'loading'}
         whileTap={{ scale: 0.88 }}
@@ -99,7 +95,9 @@ export default function ImageOCR({ onResult, disabled }: ImageOCRProps) {
           color: status === 'loading' ? 'var(--accent-light)' : status === 'done' ? 'var(--success)' : status === 'error' ? 'var(--danger)' : 'var(--text-secondary)',
           border: '1px solid var(--border)',
         }}
-        title="Scan struk / invoice"
+        aria-expanded={menuOpen}
+        aria-label={status === 'done' || status === 'error' ? 'Bersihkan lampiran' : 'Pindai struk'}
+        title="Pindai struk"
       >
         {status === 'loading' ? (
           <Loader2 size={16} className="animate-spin" />
@@ -112,16 +110,14 @@ export default function ImageOCR({ onResult, disabled }: ImageOCRProps) {
 
       {/* Picker menu — rendered fixed to escape overflow:hidden parent */}
       <AnimatePresence>
-        {menuOpen && menuPos && (
+        {menuOpen && (
           <motion.div
             initial={{ opacity: 0, y: 6, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 6, scale: 0.95 }}
             transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-            className="fixed z-[200] rounded-2xl overflow-hidden shadow-xl"
+            className="absolute bottom-[calc(100%+8px)] left-0 z-20 rounded-md overflow-hidden "
             style={{
-              bottom: menuPos.bottom,
-              left: menuPos.left,
               background: 'var(--bg-surface)',
               border: '1px solid var(--border)',
               minWidth: 180,
@@ -156,18 +152,18 @@ export default function ImageOCR({ onResult, disabled }: ImageOCRProps) {
 
       {/* Processing overlay pill — also fixed */}
       <AnimatePresence>
-        {status === 'loading' && preview && menuPos && (
+        {status === 'loading' && preview && (
           <motion.div
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 6 }}
-            className="fixed z-[200] flex items-center gap-2 px-3 py-2 rounded-2xl shadow-lg"
+            role="status"
+            className="absolute bottom-[calc(100%+8px)] left-0 z-20 flex items-center gap-2 px-3 py-2 rounded-md "
             style={{
-              bottom: menuPos.bottom,
-              left: menuPos.left,
               background: 'var(--bg-surface)',
               border: '1px solid var(--border)',
-              whiteSpace: 'nowrap',
+              width: 'max-content',
+              maxWidth: 'calc(100vw - 48px)',
             }}
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -176,15 +172,14 @@ export default function ImageOCR({ onResult, disabled }: ImageOCRProps) {
             <Loader2 size={13} className="animate-spin flex-shrink-0" style={{ color: 'var(--accent-light)' }} />
           </motion.div>
         )}
-        {status === 'error' && menuPos && (
+        {status === 'error' && (
           <motion.div
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 6 }}
-            className="fixed z-[200] px-3 py-2 rounded-2xl shadow-lg"
+            role="alert"
+            className="absolute bottom-[calc(100%+8px)] left-0 z-20 px-3 py-2 rounded-md "
             style={{
-              bottom: menuPos.bottom,
-              left: menuPos.left,
               background: 'var(--bg-surface)',
               border: '1px solid var(--border)',
               whiteSpace: 'nowrap',

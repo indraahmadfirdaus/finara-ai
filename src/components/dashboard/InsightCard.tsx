@@ -8,17 +8,10 @@ import InsightDonut from './InsightDonut'
 import type { InsightCard as InsightCardType, BarData, ProgressData, SparklineData, DonutData } from '@/lib/dashboard/insightTypes'
 
 const TAG_STYLES = {
-  warning: { bg: 'rgba(251,183,36,0.12)', color: '#FBB724', label: 'Perlu perhatian' },
+  warning: { bg: 'var(--bg-elevated)', color: 'var(--warning)', label: 'Perlu perhatian' },
   danger:  { bg: 'rgba(239,68,68,0.12)',  color: 'var(--danger)',  label: 'Kritis' },
   good:    { bg: 'rgba(34,197,94,0.12)',  color: 'var(--success)', label: 'Bagus' },
   info:    { bg: 'rgba(124,92,252,0.12)', color: 'var(--accent-light)', label: 'Insight' },
-}
-
-const ACCENT_BAR_COLOR = {
-  warning: '#FBB724',
-  danger:  'var(--danger)',
-  good:    'var(--success)',
-  info:    'var(--accent)',
 }
 
 interface Props {
@@ -27,23 +20,18 @@ interface Props {
 }
 
 export default function InsightCard({ card, index }: Props) {
-  const tag = TAG_STYLES[card.tag]
-  const accentColor = ACCENT_BAR_COLOR[card.tag]
+  const tag = TAG_STYLES[card.tag] ?? TAG_STYLES.info
 
   return (
     <motion.div
       initial={{ y: 16, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ type: 'spring', stiffness: 300, damping: 22, delay: index * 0.09 }}
-      className="rounded-xl overflow-hidden"
-      style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border-light)' }}
+      className="overflow-hidden"
     >
       <div className="flex items-stretch">
-        {/* Accent left bar */}
-        <div className="w-1 flex-shrink-0 rounded-l-xl" style={{ background: accentColor }} />
-
         {/* Content */}
-        <div className="flex-1 p-3 pl-4">
+        <div className="flex-1 min-w-0">
           <div className="flex items-start gap-3">
             {/* Icon */}
             <div

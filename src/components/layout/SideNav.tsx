@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import MascotOrb from '@/components/landing/MascotOrb'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -52,13 +53,13 @@ export default function SideNav() {
       <Link
         href={href}
         title={collapsed ? label : undefined}
-        className="flex items-center gap-3 px-3 py-2.5 rounded-xl relative transition-colors group"
+        className="flex items-center gap-3 px-3 py-2.5 rounded-md relative transition-colors group"
         style={{ color: isActive ? 'var(--accent-light)' : 'var(--text-secondary)' }}
       >
         {isActive && (
           <motion.div
             layoutId="side-pill"
-            className="absolute inset-0 rounded-xl"
+            className="absolute inset-0 rounded-md"
             style={{ background: 'var(--accent-dim)' }}
             transition={{ type: 'spring', stiffness: 400, damping: 30 }}
           />
@@ -87,61 +88,20 @@ export default function SideNav() {
   }
 
   return (
-    <motion.aside
-      animate={{ width: collapsed ? 64 : 256 }}
-      transition={{ type: 'spring', stiffness: 340, damping: 34 }}
-      className="hidden lg:flex flex-col flex-shrink-0 sticky top-0 h-screen overflow-hidden"
-      style={{ background: 'var(--bg-surface)', borderRight: '1px solid var(--border-light)' }}
+    <aside
+      className="hidden lg:flex flex-col flex-shrink-0 sticky top-0 h-dvh overflow-hidden"
+      style={{ width: collapsed ? 64 : 218, background: 'var(--bg-surface)', borderRight: '1px solid var(--border)' }}
     >
       {/* Logo + toggle */}
       <div
         className="flex items-center px-3 py-5 flex-shrink-0"
         style={{ borderBottom: '1px solid var(--border-light)', minHeight: 72 }}
       >
-        <AnimatePresence initial={false}>
-          {!collapsed && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.15 }}
-              className="flex items-center gap-3 flex-1 min-w-0 pl-1"
-            >
-              <svg width="30" height="30" viewBox="0 0 72 72" fill="none" className="flex-shrink-0">
-                <circle cx="36" cy="36" r="34" stroke="url(#sng)" strokeWidth="5" />
-                <path d="M20 38 Q27 28 36 36 Q45 44 52 34" stroke="url(#sng)" strokeWidth="5.5" strokeLinecap="round" fill="none" />
-                <circle cx="36" cy="36" r="4.5" fill="url(#sng)" />
-                <defs>
-                  <linearGradient id="sng" x1="16" y1="16" x2="56" y2="56" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stopColor="#A78BFA" /><stop offset="100%" stopColor="#7C5CFC" />
-                  </linearGradient>
-                </defs>
-              </svg>
-              <div className="min-w-0">
-                <p className="text-base font-bold leading-tight" style={{ color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>finara</p>
-                <div className="flex items-center gap-1">
-                  <div className="w-1.5 h-1.5 rounded-full" style={{ background: '#22C55E' }} />
-                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Online</p>
-                </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Collapsed: centered logo only */}
-        {collapsed && (
-          <div className="flex-1 flex justify-center">
-            <svg width="28" height="28" viewBox="0 0 72 72" fill="none">
-              <circle cx="36" cy="36" r="34" stroke="url(#sng2)" strokeWidth="5" />
-              <path d="M20 38 Q27 28 36 36 Q45 44 52 34" stroke="url(#sng2)" strokeWidth="5.5" strokeLinecap="round" fill="none" />
-              <circle cx="36" cy="36" r="4.5" fill="url(#sng2)" />
-              <defs>
-                <linearGradient id="sng2" x1="16" y1="16" x2="56" y2="56" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#A78BFA" /><stop offset="100%" stopColor="#7C5CFC" />
-                </linearGradient>
-              </defs>
-            </svg>
-          </div>
+        {!collapsed && (
+          <Link href="/chat" className="flex items-center gap-2 flex-1 pl-1" aria-label="Finara, obrolan">
+            <MascotOrb state="idle" size={32} />
+            <span className="finara-wordmark">finara<span>.</span></span>
+          </Link>
         )}
 
         <motion.button
@@ -151,7 +111,8 @@ export default function SideNav() {
           style={{ color: 'var(--text-muted)' }}
           onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-elevated)')}
           onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-label={collapsed ? 'Bentangkan navigasi' : 'Ciutkan navigasi'}
+          title={collapsed ? 'Bentangkan navigasi' : 'Ciutkan navigasi'}
         >
           {collapsed
             ? <PanelLeftOpen size={16} strokeWidth={1.8} />
@@ -161,7 +122,7 @@ export default function SideNav() {
       </div>
 
       {/* Nav items */}
-      <nav className="flex-1 px-2 py-4 space-y-0.5 overflow-y-auto overflow-x-hidden">
+      <nav aria-label="Navigasi aplikasi" className="flex-1 px-2 py-4 space-y-0.5 overflow-y-auto overflow-x-hidden">
         {TOP_TABS.map((tab) => (
           <NavItem key={tab.href} {...tab} />
         ))}
@@ -176,13 +137,13 @@ export default function SideNav() {
                   key={sub.href}
                   href={sub.href}
                   title={sub.label}
-                  className="flex items-center justify-center px-3 py-2.5 rounded-xl relative"
+                  className="flex items-center justify-center px-3 py-2.5 rounded-md relative"
                   style={{ color: isActive ? 'var(--accent-light)' : 'var(--text-secondary)' }}
                 >
                   {isActive && (
                     <motion.div
                       layoutId="side-pill"
-                      className="absolute inset-0 rounded-xl"
+                      className="absolute inset-0 rounded-md"
                       style={{ background: 'var(--accent-dim)' }}
                       transition={{ type: 'spring', stiffness: 400, damping: 30 }}
                     />
@@ -200,7 +161,7 @@ export default function SideNav() {
           <div>
             <button
               onClick={() => setListOpen((v) => !v)}
-              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors"
+              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-md transition-colors"
               style={{
                 background: isListActive ? 'var(--accent-dim)' : 'transparent',
                 color: isListActive ? 'var(--accent-light)' : 'var(--text-secondary)',
@@ -245,7 +206,7 @@ export default function SideNav() {
                         >
                           <Link
                             href={sub.href}
-                            className="flex items-center gap-3 px-3 py-2 rounded-xl relative"
+                            className="flex items-center gap-3 px-3 py-2 rounded-md relative"
                             style={{ color: isActive ? 'var(--accent-light)' : 'var(--text-secondary)', transition: 'background 0.15s ease' }}
                             onMouseEnter={(e) => { if (!isActive) (e.currentTarget as HTMLElement).style.background = 'var(--bg-elevated)' }}
                             onMouseLeave={(e) => { if (!isActive) (e.currentTarget as HTMLElement).style.background = 'transparent' }}
@@ -253,7 +214,7 @@ export default function SideNav() {
                             {isActive && (
                               <motion.div
                                 layoutId="side-pill"
-                                className="absolute inset-0 rounded-xl"
+                                className="absolute inset-0 rounded-md"
                                 style={{ background: 'var(--accent-dim)' }}
                                 transition={{ type: 'spring', stiffness: 400, damping: 30 }}
                               />
@@ -287,7 +248,7 @@ export default function SideNav() {
         <button
           onClick={toggle}
           title={collapsed ? (theme === 'dark' ? 'Light mode' : 'Dark mode') : undefined}
-          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors"
+          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-md transition-colors"
           style={{ color: 'var(--text-secondary)', justifyContent: collapsed ? 'center' : undefined }}
           onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-elevated)')}
           onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
@@ -314,7 +275,7 @@ export default function SideNav() {
         <button
           onClick={handleLogout}
           title={collapsed ? 'Keluar' : undefined}
-          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors"
+          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-md transition-colors"
           style={{ justifyContent: collapsed ? 'center' : undefined }}
           onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(239,68,68,0.08)')}
           onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
@@ -336,6 +297,6 @@ export default function SideNav() {
           </AnimatePresence>
         </button>
       </div>
-    </motion.aside>
+    </aside>
   )
 }

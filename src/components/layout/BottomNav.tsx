@@ -25,7 +25,9 @@ const MAIN_TABS = [
 export default function BottomNav() {
   const pathname = usePathname()
   const router = useRouter()
-  const [listOpen, setListOpen] = useState(false)
+  const [listPath, setListPath] = useState<string | null>(null)
+  const listOpen = listPath === pathname
+  const setListOpen = (open: boolean) => setListPath(open ? pathname : null)
   const menuRef = useRef<HTMLDivElement>(null)
 
   const isListActive = LIST_SUBS.some((s) => pathname === s.href)
@@ -34,14 +36,12 @@ export default function BottomNav() {
     if (!listOpen) return
     function handle(e: MouseEvent) {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setListOpen(false)
+        setListPath(null)
       }
     }
     document.addEventListener('mousedown', handle)
     return () => document.removeEventListener('mousedown', handle)
   }, [listOpen])
-
-  useEffect(() => { setListOpen(false) }, [pathname])
 
   return (
     <>
@@ -132,17 +132,18 @@ export default function BottomNav() {
 
       {/* Bottom bar */}
       <nav
-        className="fixed bottom-0 left-0 right-0 z-40 pb-safe lg:hidden"
+        className="app-bottom-nav fixed bottom-0 left-0 right-0 z-40 pb-safe lg:hidden"
         style={{ background: 'var(--nav-bg)', borderTop: '1px solid var(--nav-border)' }}
       >
-        <div className="flex items-center justify-around px-2 py-2 max-w-lg mx-auto">
+        <div className="flex h-[63px] items-center justify-around px-2 max-w-lg mx-auto">
           {MAIN_TABS.map((tab) => {
             if (tab.href === '__list__') {
               const isActive = isListActive || listOpen
               return (
                 <button
                   key="list"
-                  onClick={() => setListOpen((v) => !v)}
+                  aria-expanded={listOpen}
+                  onClick={() => setListOpen(!listOpen)}
                   className="flex flex-col items-center gap-1 min-w-[52px] min-h-[52px] justify-center px-2 relative"
                 >
                   <div className="relative flex items-center justify-center">
