@@ -29,13 +29,16 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
-  themeColor: '#0F0F14',
+  viewportFit: 'cover',
+  interactiveWidget: 'resizes-content',
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="id" className={`${geist.variable} h-full`} data-theme="dark" suppressHydrationWarning>
+    <html lang="id" className={`${geist.variable} h-full`} data-theme="light" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: "try { if (localStorage.getItem('finara-theme') === 'dark') document.documentElement.dataset.theme = 'dark' } catch {}" }} />
+      </head>
       <body className="min-h-full antialiased">
         <ThemeProvider>{children}</ThemeProvider>
       </body>
