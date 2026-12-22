@@ -8,22 +8,28 @@ const geist = Geist({
   subsets: ['latin'],
 })
 
+const title = 'Finara — Keuangan pribadi lewat chat'
+const description = 'Catat transaksi lewat chat atau foto struk. Lihat pengeluaran, atur anggaran, dan pantau tabungan dalam satu tempat.'
+const shareImage = { url: '/finara-share.png', width: 1200, height: 630, alt: 'Finara. Urus uang lewat obrolan.' }
+
 export const metadata: Metadata = {
-  title: 'Finara — AI Finance Assistant',
-  description: 'Asisten keuangan pribadi bertenaga AI untuk Indonesia. Catat transaksi, pantau budget, dan kelola keuangan dengan mudah.',
+  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'https://finara-ai.vercel.app'),
+  title: { default: title, template: '%s | Finara' },
+  description,
   icons: {
-    icon: [{ url: '/favicon.png', type: 'image/png' }],
-    shortcut: '/favicon.png',
-    apple: '/favicon.png',
+    icon: [{ url: '/favicon.svg', type: 'image/svg+xml' }, { url: '/favicon.png', sizes: '32x32', type: 'image/png' }],
+    apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
   },
-  keywords: ['keuangan pribadi', 'finance', 'AI', 'Indonesia', 'catat pengeluaran', 'budget'],
-  authors: [{ name: 'Finara' }],
   applicationName: 'Finara',
   openGraph: {
-    title: 'Finara — AI Finance Assistant',
-    description: 'Asisten keuangan pribadi bertenaga AI untuk Indonesia.',
+    title,
+    description,
     type: 'website',
+    siteName: 'Finara',
+    locale: 'id_ID',
+    images: [shareImage],
   },
+  twitter: { card: 'summary_large_image', title, description, images: [shareImage] },
 }
 
 export const viewport: Viewport = {

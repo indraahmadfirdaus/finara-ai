@@ -35,7 +35,8 @@ export default function MascotOrb({ state, size = 56 }: { state: MascotState; si
       <ellipse cx="52" cy="95" rx="30" ry="3" fill="var(--art-ink)" opacity=".18" />
       <g className="owl-body" stroke="var(--art-ink)" strokeWidth="2.4" strokeLinejoin="round">
         <path d="M30 52Q16 62 24 79q8 13 28 13t28-13q8-17-6-27Z" fill="var(--art-cover)" />
-        <path d="M27 58q-15 3-13 22 12 0 17-14m46-8q15 3 13 22-12 0-17-14" fill="var(--art-indigo)" />
+        <path className="owl-wing" style={{ transformOrigin: '27px 58px' }} d="M27 58q-15 3-13 22 12 0 17-14" fill="var(--art-indigo)" />
+        <path className="owl-wing owl-wing-right" style={{ transformOrigin: '77px 58px' }} d="M77 58q15 3 13 22-12 0-17-14" fill="var(--art-indigo)" />
         <path d="M34 69q18-13 36 0v10q-4 10-18 10t-18-10Z" fill="var(--art-cream)" />
         <path d="m43 72 4 3 5-3 5 3 4-3" fill="none" stroke="var(--art-line)" strokeLinecap="round" />
         <path d="M32 93q1-9 11-6l4 6Zm25 0 4-6q10-3 11 6Z" fill="var(--art-gold)" />

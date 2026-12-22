@@ -91,9 +91,8 @@ export default function ImageOCR({ onResult, disabled }: ImageOCRProps) {
         onClick={() => status === 'idle' ? setMenuOpen((v) => !v) : reset()}
         className="w-8 h-8 rounded-xl flex items-center justify-center transition-colors"
         style={{
-          background: status === 'loading' ? 'var(--accent-dim)' : menuOpen ? 'var(--accent-dim)' : 'var(--bg-elevated)',
+          background: status === 'loading' ? 'var(--accent-dim)' : undefined,
           color: status === 'loading' ? 'var(--accent-light)' : status === 'done' ? 'var(--success)' : status === 'error' ? 'var(--danger)' : 'var(--text-secondary)',
-          border: '1px solid var(--border)',
         }}
         aria-expanded={menuOpen}
         aria-label={status === 'done' || status === 'error' ? 'Bersihkan lampiran' : 'Pindai struk'}

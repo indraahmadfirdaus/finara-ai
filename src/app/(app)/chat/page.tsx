@@ -203,7 +203,7 @@ export default function ChatPage() {
           prev.filter((m) => !m.isTyping).concat({
             id: Date.now().toString(),
             role: 'assistant',
-            content: 'Finara lagi sibuk, coba lagi ya 😅',
+            content: 'Jawaban gagal dimuat. Coba kirim ulang.',
           })
         )
       }

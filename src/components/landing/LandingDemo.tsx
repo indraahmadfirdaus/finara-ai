@@ -1,7 +1,7 @@
 'use client'
 
-import { useState } from 'react'
-import { RotateCcw } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { Check, ChevronDown } from 'lucide-react'
 import { formatIDR } from '@/lib/utils/currency'
 import MascotOrb from './MascotOrb'
 import styles from './landing.module.css'
@@ -18,7 +18,7 @@ const scenarios = [
     mood: 'happy',
   },
   {
-    label: 'Lihat pengeluaran',
+    label: 'Rekap pengeluaran',
     prompt: 'Bulan ini aku paling banyak belanja apa?',
     reply: 'Pengeluaran terbesar bulan ini ada di makanan dan minuman.',
     heading: 'Pengeluaran bulan ini',
@@ -41,26 +41,50 @@ const scenarios = [
 
 export default function LandingDemo() {
   const [selected, setSelected] = useState(1)
-  const [revision, setRevision] = useState(0)
+  const picker = useRef<HTMLDetailsElement>(null)
   const example = scenarios[selected]
+
+  function closePicker() {
+    const details = picker.current
+    if (!details) return
+    details.open = false
+    details.querySelector('summary')?.focus()
+  }
 
   return (
     <div className={styles.demo}>
       <div className={styles.demoHeader}>
-        <span className="metadata">Demo · Data contoh</span>
-        <button type="button" className="icon-button" aria-label="Putar ulang contoh" title="Putar ulang contoh" onClick={() => setRevision(n => n + 1)}>
-          <RotateCcw size={16} />
-        </button>
-      </div>
-      <div className={styles.demoChoices} aria-label="Contoh percakapan" role="group">
-        {scenarios.map((scenario, index) => (
-          <button key={scenario.label} type="button" aria-pressed={selected === index} onClick={() => setSelected(index)}>
-            {scenario.label}
-          </button>
-        ))}
+        <span>Contoh obrolan</span>
+        <details
+          ref={picker}
+          className={styles.demoPicker}
+          onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
+          }}
+          onKeyDown={event => {
+            if (event.key === 'Escape' && event.currentTarget.open) closePicker()
+          }}
+        >
+          <summary aria-label={`Pilih contoh obrolan. Saat ini ${example.label}`}>
+            {example.label} <ChevronDown size={15} aria-hidden="true" />
+          </summary>
+          <div className={styles.demoOptions} role="group" aria-label="Pilihan contoh obrolan">
+            {scenarios.map((scenario, index) => (
+              <button
+                key={scenario.label}
+                type="button"
+                aria-pressed={index === selected}
+                onClick={() => { setSelected(index); closePicker() }}
+              >
+                {scenario.label}
+                {index === selected && <Check size={16} aria-hidden="true" />}
+              </button>
+            ))}
+          </div>
+        </details>
       </div>
       <div className={styles.demoStage} aria-live="polite">
-        <div className={styles.demoExchange} key={`${selected}-${revision}`}>
+        <div className={styles.demoExchange} key={selected}>
           <p className={styles.demoQuestion}>{example.prompt}</p>
           <div className={styles.demoAssistant}>
             <MascotOrb size={36} state={example.mood} />

@@ -39,7 +39,7 @@ export default function ChatInput({ value, onChange, onSubmit, onStop, onScan, l
               onSubmit()
             }
           }}
-          placeholder="Tulis pesan atau unggah struk…"
+          placeholder="Tulis pesan…"
           rows={1}
         />
         {loading ? (
