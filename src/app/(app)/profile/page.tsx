@@ -2,12 +2,9 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { motion } from 'framer-motion'
-import {
-  Sun, Moon, LogOut, ChevronRight,
-  TrendingUp, TrendingDown, Info, Coffee,
-} from 'lucide-react'
-import PageTransition from '@/components/layout/PageTransition'
+import Link from 'next/link'
+import { Moon, LogOut, ArrowUpRight, Info, Coffee } from 'lucide-react'
+import WorkspacePage from '@/components/layout/WorkspacePage'
 import { createClient } from '@/lib/supabase/client'
 import { formatIDR } from '@/lib/utils/currency'
 import { useTheme } from '@/lib/theme'
@@ -15,66 +12,6 @@ import { useTheme } from '@/lib/theme'
 interface Stats {
   income: number
   expense: number
-}
-
-function Row({
-  icon,
-  label,
-  value,
-  onClick,
-  danger,
-  delay,
-  right,
-}: {
-  icon: React.ReactNode
-  label: string
-  value?: string
-  onClick?: () => void
-  danger?: boolean
-  delay?: number
-  right?: React.ReactNode
-}) {
-  return (
-    <motion.button
-      initial={{ opacity: 0, x: -8 }}
-      animate={{ opacity: 1, x: 0 }}
-      transition={{ delay: delay ?? 0, duration: 0.22 }}
-      whileTap={{ scale: 0.98 }}
-      onClick={onClick}
-      disabled={!onClick}
-      className="w-full flex items-center gap-4 px-5 py-4 text-left transition-colors"
-      style={{ color: danger ? 'var(--danger)' : 'var(--text-primary)' }}
-      onMouseEnter={(e) => { if (onClick) e.currentTarget.style.background = 'var(--bg-elevated)' }}
-      onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent' }}
-    >
-      <span style={{ color: danger ? 'var(--danger)' : 'var(--accent-light)', flexShrink: 0 }}>
-        {icon}
-      </span>
-      <span className="flex-1 text-sm font-medium">{label}</span>
-      {value && (
-        <span className="text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>{value}</span>
-      )}
-      {right ?? (onClick && <ChevronRight size={15} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />)}
-    </motion.button>
-  )
-}
-
-function Divider() {
-  return <div className="mx-5" style={{ height: 1, background: 'var(--border-light)' }} />
-}
-
-function SectionLabel({ label, delay }: { label: string; delay?: number }) {
-  return (
-    <motion.p
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ delay: delay ?? 0 }}
-      className="px-5 pt-5 pb-1 text-xs font-semibold tracking-widest uppercase"
-      style={{ color: 'var(--text-muted)' }}
-    >
-      {label}
-    </motion.p>
-  )
 }
 
 export default function ProfilePage() {
@@ -115,154 +52,42 @@ export default function ProfilePage() {
   const displayName = fullName || (email ? email.split('@')[0] : '')
 
   return (
-    <PageTransition>
-      <div className="min-h-screen" style={{ background: 'var(--bg-base)' }}>
-
-        {/* Hero header — full bleed accent */}
-        <div
-          className="relative flex flex-col items-center pt-14 pb-8 px-6"
-          style={{ background: 'var(--accent)' }}
-        >
-          {/* Avatar */}
-          <motion.div
-            initial={{ scale: 0.8, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ type: 'spring', stiffness: 320, damping: 24 }}
-            className="w-20 h-20 rounded-full mb-4 overflow-hidden flex items-center justify-center text-3xl font-bold text-white flex-shrink-0"
-            style={{ outline: '4px solid rgba(255,255,255,0.28)', background: 'rgba(255,255,255,0.18)' }}
-          >
+    <WorkspacePage title="Profil">
+      <div className="workspace-reading space-y-6">
+        <section className="flex items-center gap-4 pb-4">
+          <div className="profile-avatar">
             {avatarUrl ? (
-              <img src={avatarUrl} alt={displayName} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-            ) : (
-              initial
-            )}
-          </motion.div>
-
-          <motion.p
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.1 }}
-            className="text-lg font-bold text-white"
-          >
-            {displayName || '—'}
-          </motion.p>
-          <motion.p
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.15 }}
-            className="text-sm mt-0.5"
-            style={{ color: 'rgba(255,255,255,0.7)' }}
-          >
-            {email || '—'}
-          </motion.p>
-        </div>
-
-        {/* Body */}
-        <div className="rounded-t-3xl -mt-4 relative z-10 lg:max-w-2xl lg:mx-auto" style={{ background: 'var(--bg-base)' }}>
-
-          {/* Statistik bulan ini */}
-          <SectionLabel label="Bulan ini" delay={0.18} />
-          <div
-            className="mx-4 rounded-2xl overflow-hidden"
-            style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}
-          >
-            <Row
-              icon={<TrendingUp size={17} />}
-              label="Pemasukan"
-              value={statsLoaded ? formatIDR(stats.income) : '—'}
-              delay={0.2}
-            />
-            <Divider />
-            <Row
-              icon={<TrendingDown size={17} />}
-              label="Pengeluaran"
-              value={statsLoaded ? formatIDR(stats.expense) : '—'}
-              delay={0.23}
-            />
+              // The provider's avatar can come from a user-controlled host.
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={avatarUrl} alt="" width={64} height={64} referrerPolicy="no-referrer" />
+            ) : <span aria-hidden="true">{initial}</span>}
           </div>
-
-          {/* Pengaturan */}
-          <SectionLabel label="Pengaturan" delay={0.26} />
-          <div
-            className="mx-4 rounded-2xl overflow-hidden"
-            style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}
-          >
-            <Row
-              icon={theme === 'dark' ? <Moon size={17} /> : <Sun size={17} />}
-              label={theme === 'dark' ? 'Mode Gelap' : 'Mode Terang'}
-              delay={0.28}
-              onClick={toggle}
-              right={
-                <div
-                  className="relative w-10 h-5 rounded-full transition-colors duration-300 flex-shrink-0"
-                  style={{ background: theme === 'dark' ? 'rgba(124,92,252,0.6)' : 'var(--border)' }}
-                >
-                  <motion.div
-                    animate={{ x: theme === 'dark' ? 20 : 2 }}
-                    transition={{ type: 'spring', stiffness: 500, damping: 32 }}
-                    className="absolute top-0.5 w-4 h-4 rounded-full bg-white"
-                  />
-                </div>
-              }
-            />
+          <div className="min-w-0">
+            <h2 className="text-xl font-semibold break-words">{displayName || 'Akun Finara'}</h2>
+            {email && <p className="text-sm break-all" style={{ color: 'var(--text-secondary)' }}>{email}</p>}
           </div>
-
-          <SectionLabel label="Lainnya" delay={0.3} />
-          <div
-            className="mx-4 rounded-2xl overflow-hidden"
-            style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}
-          >
-            <Row
-              icon={<Info size={17} />}
-              label="Tentang Finara"
-              delay={0.38}
-              onClick={() => router.push('/about')}
-              right={
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs px-2 py-0.5 rounded-full font-medium" style={{ background: 'var(--accent-dim)', color: 'var(--accent-light)' }}>
-                    v1.0
-                  </span>
-                  <ChevronRight size={15} style={{ color: 'var(--text-muted)' }} />
-                </div>
-              }
-            />
-            <Divider />
-            <Row
-              icon={<Coffee size={17} style={{ color: '#FBB724' }} />}
-              label="Dukung Developer"
-              delay={0.4}
-              onClick={() => router.push('/support')}
-              right={
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs px-2 py-0.5 rounded-full font-medium" style={{ background: 'rgba(251,183,36,0.15)', color: '#FBB724' }}>
-                    Saweria
-                  </span>
-                  <ChevronRight size={15} style={{ color: 'var(--text-muted)' }} />
-                </div>
-              }
-            />
-          </div>
-
-          {/* Keluar */}
-          <div
-            className="mx-4 mt-4 rounded-2xl overflow-hidden"
-            style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}
-          >
-            <Row
-              icon={<LogOut size={17} />}
-              label="Keluar"
-              delay={0.36}
-              onClick={handleLogout}
-              danger
-            />
-          </div>
-
-          <p className="text-center text-xs py-8" style={{ color: 'var(--text-muted)' }}>
-            Finara · AI Finance Assistant
-          </p>
-        </div>
-
+        </section>
+        <section className="workspace-section">
+          <h2>Bulan ini</h2>
+          <dl className="mt-3 grid grid-cols-2 gap-3">
+            <div><dt className="text-sm">Pemasukan</dt><dd className="workspace-value">{statsLoaded ? formatIDR(stats.income) : '—'}</dd></div>
+            <div><dt className="text-sm">Pengeluaran</dt><dd className="workspace-value">{statsLoaded ? formatIDR(stats.expense) : '—'}</dd></div>
+          </dl>
+        </section>
+        <section className="workspace-section">
+          <h2>Pengaturan</h2>
+          <ul className="workspace-ledger profile-settings mt-3">
+            <li>
+              <button type="button" aria-pressed={theme === 'dark'} onClick={toggle}>
+                <Moon size={18} aria-hidden="true" /><span>Mode gelap</span><span className="profile-switch" aria-hidden="true" />
+              </button>
+            </li>
+            <li><Link href="/about"><Info size={18} aria-hidden="true" /><span>Tentang Finara</span><ArrowUpRight size={17} aria-hidden="true" /></Link></li>
+            <li><Link href="/support"><Coffee size={18} aria-hidden="true" /><span>Dukung Dev</span><ArrowUpRight size={17} aria-hidden="true" /></Link></li>
+            <li><button className="profile-logout" type="button" onClick={handleLogout}><LogOut size={18} aria-hidden="true" /><span>Keluar</span></button></li>
+          </ul>
+        </section>
       </div>
-    </PageTransition>
+    </WorkspacePage>
   )
 }

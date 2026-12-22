@@ -3,16 +3,15 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { formatIDR } from '@/lib/utils/currency'
-import { formatRelative, getMonthKey } from '@/lib/utils/date'
+import { formatRelative, getTodayKey } from '@/lib/utils/date'
 import { getCategoryMeta } from '@/lib/utils/categoryIcon'
 import { Trash2, ChevronDown, X, TrendingUp, TrendingDown, ArrowLeftRight, Plus, Loader2 } from 'lucide-react'
-import TopBar from '@/components/layout/TopBar'
-import PageTransition from '@/components/layout/PageTransition'
-import MobileFAB from '@/components/layout/MobileFAB'
+import WorkspacePage from '@/components/layout/WorkspacePage'
+import WorkspaceDialog from '@/components/layout/WorkspaceDialog'
+import WorkspaceError from '@/components/shared/WorkspaceError'
 import EmptyState from '@/components/shared/EmptyState'
 import SkeletonLoader from '@/components/shared/SkeletonLoader'
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '@/lib/utils/categories'
-import { getTodayKey } from '@/lib/utils/date'
 
 interface Transaction {
   id: string
@@ -64,6 +63,9 @@ function uniqueCategories(txs: Transaction[]): string[] {
 export default function TransactionsPage() {
   const [allTxs, setAllTxs] = useState<Transaction[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  const [deleteError, setDeleteError] = useState('')
 
   // Filters (client-side derived from allTxs for categories, server-side for date/type)
   const [period, setPeriod] = useState<PeriodId>('month')
@@ -97,15 +99,26 @@ export default function TransactionsPage() {
     return p
   }, [period, customFrom, customTo, txType])
 
-  const fetchTxs = useCallback(async () => {
-    setLoading(true)
-    const res = await fetch(`/api/transactions?${buildParams()}`)
-    const data = await res.json()
-    setAllTxs(data.transactions ?? [])
-    setLoading(false)
+  const fetchTxs = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const res = await fetch(`/api/transactions?${buildParams()}`, { signal })
+      if (!res.ok) throw new Error("Data unavailable")
+      const data = await res.json()
+      if (signal?.aborted) return
+      setAllTxs(data.transactions ?? [])
+      setLoadError(false)
+    } catch {
+      if (!signal?.aborted) setLoadError(true)
+    } finally {
+      if (!signal?.aborted) setLoading(false)
+    }
   }, [buildParams])
 
-  useEffect(() => { fetchTxs() }, [fetchTxs])
+  useEffect(() => {
+    const controller = new AbortController()
+    const start = setTimeout(() => { void fetchTxs(controller.signal) }, 0)
+    return () => { clearTimeout(start); controller.abort() }
+  }, [fetchTxs])
 
   // Close pickers on outside click
   useEffect(() => {
@@ -120,12 +133,19 @@ export default function TransactionsPage() {
   }, [])
 
   async function deleteTransaction(id: string) {
-    await fetch(`/api/transactions?id=${id}`, { method: 'DELETE' })
-    setAllTxs((prev) => prev.filter((t) => t.id !== id))
+    setDeleteError('')
+    try {
+      const res = await fetch(`/api/transactions?id=${id}`, { method: 'DELETE' })
+      if (!res.ok) throw new Error('Penghapusan ditolak')
+      setAllTxs(prev => prev.filter(t => t.id !== id))
+    } catch {
+      setDeleteError('Transaksi gagal dihapus. Coba lagi.')
+    }
   }
 
   async function handleCreate() {
     if (!formAmount || !formCategory) return
+    setSaveError('')
     setSaving(true)
     try {
       const res = await fetch('/api/transactions', {
@@ -139,7 +159,7 @@ export default function TransactionsPage() {
           date: formDate,
         }),
       })
-      if (!res.ok) return
+      if (!res.ok) throw new Error('Transaksi ditolak')
       await fetchTxs()
       setShowForm(false)
       setFormType('expense')
@@ -147,6 +167,8 @@ export default function TransactionsPage() {
       setFormAmount('')
       setFormNote('')
       setFormDate(getTodayKey())
+    } catch {
+      setSaveError('Transaksi gagal disimpan. Periksa isian lalu coba lagi.')
     } finally {
       setSaving(false)
     }
@@ -171,49 +193,24 @@ export default function TransactionsPage() {
     : PERIODS.find(p => p.id === period)?.label ?? ''
 
   return (
-    <PageTransition>
-      <TopBar title="Transaksi" />
+    <WorkspacePage title="Transaksi" action={<button type="button" className="finara-button" onClick={() => { setSaveError(''); setShowForm(true) }}><Plus size={17} />Tambah transaksi</button>}>
 
-      {/* Desktop page header */}
-      <div className="hidden lg:flex items-center justify-between px-6 py-5" style={{ borderBottom: '1px solid var(--border-light)' }}>
-        <h1 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>Transaksi</h1>
-        <motion.button
-          whileTap={{ scale: 0.9 }}
-          onClick={() => setShowForm(true)}
-          className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium text-white"
-          style={{ background: 'var(--accent)' }}
-        >
-          <Plus size={15} />
-          Tambah Transaksi
-        </motion.button>
-      </div>
-
-      <div className="px-4 pt-3 pb-8 space-y-3 lg:max-w-3xl lg:mx-auto lg:px-6">
+      <div className="space-y-4">
 
         {/* ── Period quick-select ── */}
-        <div className="flex gap-2 overflow-x-auto pb-0.5" style={{ scrollbarWidth: 'none' }}>
+        <div className="ledger-periods" aria-label="Periode transaksi" role="group">
           {PERIODS.map((p) => (
             <button
               key={p.id}
               onClick={() => { setPeriod(p.id); setCategory('all') }}
-              className="flex-shrink-0 px-4 py-2.5 rounded-full text-xs font-semibold transition-all"
-              style={
-                period === p.id
-                  ? { background: 'var(--accent)', color: 'white' }
-                  : { background: 'var(--bg-surface)', color: 'var(--text-secondary)', border: '1px solid var(--border)' }
-              }
+              aria-pressed={period === p.id} className="ledger-period"
             >
               {p.label}
             </button>
           ))}
           <button
             onClick={() => { setShowDatePicker(v => !v); setShowCatPicker(false) }}
-            className="flex-shrink-0 flex items-center gap-1 px-4 py-2.5 rounded-full text-xs font-semibold transition-all"
-            style={
-              period === 'custom'
-                ? { background: 'var(--accent)', color: 'white' }
-                : { background: 'var(--bg-surface)', color: 'var(--text-secondary)', border: '1px solid var(--border)' }
-            }
+            aria-expanded={showDatePicker} data-active={period === 'custom'} className="ledger-period"
           >
             Kustom <ChevronDown size={12} />
           </button>
@@ -231,10 +228,10 @@ export default function TransactionsPage() {
               style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}
             >
               <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Rentang Tanggal</p>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs mb-1 block" style={{ color: 'var(--text-muted)' }}>Dari</label>
-                  <input
+                  <label htmlFor="transactions-custom-from" className="text-xs mb-1 block" style={{ color: 'var(--text-muted)' }}>Dari</label>
+                  <input id="transactions-custom-from"
                     type="date"
                     value={customFrom}
                     onChange={(e) => setCustomFrom(e.target.value)}
@@ -247,8 +244,8 @@ export default function TransactionsPage() {
                   />
                 </div>
                 <div>
-                  <label className="text-xs mb-1 block" style={{ color: 'var(--text-muted)' }}>Sampai</label>
-                  <input
+                  <label htmlFor="transactions-custom-to" className="text-xs mb-1 block" style={{ color: 'var(--text-muted)' }}>Sampai</label>
+                  <input id="transactions-custom-to"
                     type="date"
                     value={customTo}
                     onChange={(e) => setCustomTo(e.target.value)}
@@ -264,7 +261,7 @@ export default function TransactionsPage() {
               <button
                 onClick={() => { setPeriod('custom'); setShowDatePicker(false); setCategory('all') }}
                 className="w-full py-2.5 rounded-xl text-sm font-semibold text-white"
-                style={{ background: 'var(--accent)' }}
+                style={{ background: 'var(--button-bg)', color: 'var(--button-text)' }}
               >
                 Terapkan
               </button>
@@ -273,7 +270,7 @@ export default function TransactionsPage() {
         </AnimatePresence>
 
         {/* ── Type + Category filter row ── */}
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {/* Type toggle */}
           <div
             className="flex rounded-xl p-0.5 gap-0.5"
@@ -281,11 +278,12 @@ export default function TransactionsPage() {
           >
             {([
               { id: 'all', icon: ArrowLeftRight, label: 'Semua' },
-              { id: 'income', icon: TrendingUp, label: '+' },
-              { id: 'expense', icon: TrendingDown, label: '-' },
+              { id: 'income', icon: TrendingUp, label: 'Masuk' },
+              { id: 'expense', icon: TrendingDown, label: 'Keluar' },
             ] as const).map(({ id, icon: Icon, label }) => (
               <button
                 key={id}
+                aria-pressed={txType === id}
                 onClick={() => setTxType(id)}
                 className="flex items-center gap-1 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all"
                 style={
@@ -304,7 +302,7 @@ export default function TransactionsPage() {
           </div>
 
           {/* Category picker */}
-          <div className="relative flex-1">
+          <div className="relative flex-1 min-w-0">
             <button
               onClick={() => { setShowCatPicker(v => !v); setShowDatePicker(false) }}
               className="w-full flex items-center justify-between gap-1 px-3 py-2.5 rounded-xl text-xs font-semibold"
@@ -315,11 +313,7 @@ export default function TransactionsPage() {
               }
             >
               <span className="truncate">{category === 'all' ? 'Semua Kategori' : category}</span>
-              {category !== 'all' ? (
-                <X size={12} onClick={(e) => { e.stopPropagation(); setCategory('all') }} />
-              ) : (
-                <ChevronDown size={12} />
-              )}
+              <ChevronDown size={12} />
             </button>
             <AnimatePresence>
               {showCatPicker && (
@@ -328,7 +322,7 @@ export default function TransactionsPage() {
                   initial={{ opacity: 0, y: -4 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -4 }}
-                  className="absolute left-0 right-0 top-full mt-1 z-30 rounded-2xl overflow-hidden shadow-xl"
+                  className="absolute left-0 right-0 top-full mt-1 z-30 rounded-md overflow-hidden"
                   style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}
                 >
                   <div className="max-h-52 overflow-y-auto py-1">
@@ -367,8 +361,7 @@ export default function TransactionsPage() {
 
         {/* ── Active filter label + summary ── */}
         <div
-          className="rounded-2xl px-4 py-3 flex items-center justify-between"
-          style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}
+          className="workspace-summary flex flex-wrap items-center justify-between gap-3"
         >
           <span className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
             {activePeriodLabel}{category !== 'all' ? ` · ${category}` : ''}
@@ -384,8 +377,9 @@ export default function TransactionsPage() {
           </div>
         </div>
 
+        {deleteError && <p role="alert" className="workspace-feedback">{deleteError}</p>}
         {/* ── Transaction list ── */}
-        {loading ? (
+        {loadError ? <WorkspaceError onRetry={() => { setLoading(true); setLoadError(false); void fetchTxs() }} /> : loading ? (
           <div className="space-y-3">
             {[1, 2, 3, 4].map((i) => <SkeletonLoader key={i} variant="card" />)}
           </div>
@@ -393,7 +387,7 @@ export default function TransactionsPage() {
           <EmptyState
             title="Tidak ada transaksi"
             description="Coba ubah filter atau catat transaksi lewat chat"
-            icon="💸"
+            concept="transaction"
           />
         ) : (
           <motion.div
@@ -434,8 +428,7 @@ export default function TransactionsPage() {
                   </div>
                 </div>
                 <div
-                  className="rounded-2xl overflow-hidden"
-                  style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}
+                  className="workspace-ledger"
                 >
                   <AnimatePresence>
                     {grouped[date].map((tx, idx) => {
@@ -446,7 +439,7 @@ export default function TransactionsPage() {
                           key={tx.id}
                           variants={{ initial: { y: 10, opacity: 0 }, animate: { y: 0, opacity: 1 } }}
                           exit={{ x: -80, opacity: 0, height: 0, overflow: 'hidden' }}
-                          className="flex items-center gap-3 px-4 py-3"
+                          className="flex items-center gap-2 px-0 py-3"
                           style={!isLast ? { borderBottom: '1px solid var(--border-light)' } : undefined}
                         >
                           <div
@@ -473,7 +466,7 @@ export default function TransactionsPage() {
                             <motion.button
                               whileTap={{ scale: 0.8 }}
                               onClick={() => deleteTransaction(tx.id)}
-                              className="p-1.5 rounded-lg ml-1"
+                              aria-label={`Hapus ${tx.note || tx.category}`} className="icon-button"
                               style={{ color: 'var(--text-muted)' }}
                             >
                               <Trash2 size={13} />
@@ -490,160 +483,143 @@ export default function TransactionsPage() {
         )}
       </div>
 
-      <MobileFAB onClick={() => setShowForm(true)} label="Tambah Transaksi" />
 
       {/* ── Add Transaction Modal ── */}
       <AnimatePresence>
         {showForm && (
-          <>
-            {/* Backdrop */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 z-40"
-              style={{ background: 'rgba(0,0,0,0.6)' }}
-              onClick={() => setShowForm(false)}
+          <WorkspaceDialog label="Tambah Transaksi" error={saveError} onClose={() => { setSaveError(''); setShowForm(false) }}>
+          {/* Header */}
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>
+              Tambah Transaksi
+            </h3>
+            <button type="button" aria-label="Tutup" onClick={() => setShowForm(false)} style={{ color: 'var(--text-muted)' }}>
+              <X size={18} />
+            </button>
+          </div>
+
+          <div className="space-y-3">
+            {/* Type toggle */}
+            <div
+              className="flex rounded-xl p-1 gap-1"
+              style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)' }}
+            >
+              {(['expense', 'income'] as const).map((t) => (
+                <button
+                  key={t}
+                  onClick={() => { setFormType(t); setFormCategory('') }}
+                  className="flex-1 py-2 rounded-lg text-xs font-semibold transition-all"
+                  style={
+                    formType === t
+                      ? {
+                          background: t === 'income' ? 'rgba(34,197,94,0.2)' : 'rgba(239,68,68,0.2)',
+                          color: t === 'income' ? 'var(--success)' : 'var(--danger)',
+                        }
+                      : { color: 'var(--text-muted)' }
+                  }
+                >
+                  {t === 'income' ? 'Pemasukan' : 'Pengeluaran'}
+                </button>
+              ))}
+            </div>
+
+            {/* Category picker — scrollable icon grid */}
+            <div>
+              <p className="text-xs mb-2" style={{ color: 'var(--text-secondary)' }}>Kategori</p>
+              <div className="flex gap-2 overflow-x-auto pb-1" style={{ scrollbarWidth: 'none' }}>
+                {(formType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES).map((cat) => {
+                  const meta = getCategoryMeta(cat, formType)
+                  const Icon = meta.icon
+                  const isSelected = formCategory === cat
+                  return (
+                    <button
+                      key={cat}
+                      aria-label={cat}
+                      aria-pressed={isSelected}
+                      onClick={() => setFormCategory(cat)}
+                      className="flex-shrink-0 flex flex-col items-center gap-1 px-2 py-2 rounded-xl transition-all"
+                      style={{
+                        background: isSelected ? 'var(--accent-dim)' : 'var(--bg-elevated)',
+                        border: isSelected ? '1px solid var(--accent)' : '1px solid var(--border)',
+                        minWidth: '60px',
+                      }}
+                    >
+                      <div
+                        className="w-8 h-8 rounded-lg flex items-center justify-center"
+                        style={{ background: isSelected ? 'var(--accent-dim)' : meta.bg }}
+                      >
+                        <Icon size={14} style={{ color: isSelected ? 'var(--accent-light)' : meta.color }} />
+                      </div>
+                      <span
+                        className="text-[10px] font-medium text-center leading-tight"
+                        style={{ color: isSelected ? 'var(--accent-light)' : 'var(--text-muted)' }}
+                      >
+                        {cat.split(' ')[0]}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* Amount */}
+            <label className="workspace-label" htmlFor="transactions-form-amount">Jumlah (Rp)</label>
+            <input id="transactions-form-amount" inputMode="numeric"
+              type="number"
+              value={formAmount}
+              onChange={(e) => setFormAmount(e.target.value)}
+              placeholder="Jumlah (Rp)"
+              className="w-full px-4 py-3 rounded-xl text-sm outline-none"
+              style={{
+                background: 'var(--bg-elevated)',
+                color: 'var(--text-primary)',
+                border: '1px solid var(--border)',
+              }}
             />
 
-            {/* Sheet */}
-            <motion.div
-              initial={{ opacity: 0, y: 50 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 50 }}
-              transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-              className="fixed bottom-20 left-4 right-4 z-50 rounded-2xl p-5 max-h-[85dvh] overflow-y-auto lg:bottom-8 lg:left-1/2 lg:right-auto lg:w-[420px] lg:-translate-x-1/2"
-              style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom, 0px))' }}
+            {/* Note */}
+            <label className="workspace-label" htmlFor="transactions-form-note">Catatan (opsional)</label>
+            <input id="transactions-form-note"
+              type="text"
+              value={formNote}
+              onChange={(e) => setFormNote(e.target.value)}
+              placeholder="Catatan (opsional)"
+              className="w-full px-4 py-3 rounded-xl text-sm outline-none"
+              style={{
+                background: 'var(--bg-elevated)',
+                color: 'var(--text-primary)',
+                border: '1px solid var(--border)',
+              }}
+            />
+
+            {/* Date */}
+            <label className="workspace-label" htmlFor="transactions-form-date">Tanggal transaksi</label>
+            <input id="transactions-form-date"
+              type="date"
+              value={formDate}
+              onChange={(e) => setFormDate(e.target.value)}
+              className="w-full px-4 py-3 rounded-xl text-sm outline-none"
+              style={{
+                background: 'var(--bg-elevated)',
+                color: 'var(--text-primary)',
+                border: '1px solid var(--border)',
+              }}
+            />
+
+            {/* Submit */}
+            <motion.button
+              whileTap={{ scale: 0.97 }}
+              onClick={handleCreate}
+              disabled={saving || !formAmount || !formCategory}
+              className="finara-button"
             >
-              {/* Header */}
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>
-                  Tambah Transaksi
-                </h3>
-                <button onClick={() => setShowForm(false)} style={{ color: 'var(--text-muted)' }}>
-                  <X size={18} />
-                </button>
-              </div>
-
-              <div className="space-y-3">
-                {/* Type toggle */}
-                <div
-                  className="flex rounded-xl p-1 gap-1"
-                  style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)' }}
-                >
-                  {(['expense', 'income'] as const).map((t) => (
-                    <button
-                      key={t}
-                      onClick={() => { setFormType(t); setFormCategory('') }}
-                      className="flex-1 py-2 rounded-lg text-xs font-semibold transition-all"
-                      style={
-                        formType === t
-                          ? {
-                              background: t === 'income' ? 'rgba(34,197,94,0.2)' : 'rgba(239,68,68,0.2)',
-                              color: t === 'income' ? 'var(--success)' : 'var(--danger)',
-                            }
-                          : { color: 'var(--text-muted)' }
-                      }
-                    >
-                      {t === 'income' ? 'Pemasukan' : 'Pengeluaran'}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Category picker — scrollable icon grid */}
-                <div>
-                  <p className="text-xs mb-2" style={{ color: 'var(--text-secondary)' }}>Kategori</p>
-                  <div className="flex gap-2 overflow-x-auto pb-1" style={{ scrollbarWidth: 'none' }}>
-                    {(formType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES).map((cat) => {
-                      const meta = getCategoryMeta(cat, formType)
-                      const Icon = meta.icon
-                      const isSelected = formCategory === cat
-                      return (
-                        <button
-                          key={cat}
-                          onClick={() => setFormCategory(cat)}
-                          className="flex-shrink-0 flex flex-col items-center gap-1 px-2 py-2 rounded-xl transition-all"
-                          style={{
-                            background: isSelected ? 'var(--accent-dim)' : 'var(--bg-elevated)',
-                            border: isSelected ? '1px solid var(--accent)' : '1px solid var(--border)',
-                            minWidth: '60px',
-                          }}
-                        >
-                          <div
-                            className="w-8 h-8 rounded-lg flex items-center justify-center"
-                            style={{ background: isSelected ? 'var(--accent-dim)' : meta.bg }}
-                          >
-                            <Icon size={14} style={{ color: isSelected ? 'var(--accent-light)' : meta.color }} />
-                          </div>
-                          <span
-                            className="text-[10px] font-medium text-center leading-tight"
-                            style={{ color: isSelected ? 'var(--accent-light)' : 'var(--text-muted)' }}
-                          >
-                            {cat.split(' ')[0]}
-                          </span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-
-                {/* Amount */}
-                <input
-                  type="number"
-                  value={formAmount}
-                  onChange={(e) => setFormAmount(e.target.value)}
-                  placeholder="Jumlah (Rp)"
-                  className="w-full px-4 py-3 rounded-xl text-sm outline-none"
-                  style={{
-                    background: 'var(--bg-elevated)',
-                    color: 'var(--text-primary)',
-                    border: '1px solid var(--border)',
-                  }}
-                />
-
-                {/* Note */}
-                <input
-                  type="text"
-                  value={formNote}
-                  onChange={(e) => setFormNote(e.target.value)}
-                  placeholder="Catatan (opsional)"
-                  className="w-full px-4 py-3 rounded-xl text-sm outline-none"
-                  style={{
-                    background: 'var(--bg-elevated)',
-                    color: 'var(--text-primary)',
-                    border: '1px solid var(--border)',
-                  }}
-                />
-
-                {/* Date */}
-                <input
-                  type="date"
-                  value={formDate}
-                  onChange={(e) => setFormDate(e.target.value)}
-                  className="w-full px-4 py-3 rounded-xl text-sm outline-none"
-                  style={{
-                    background: 'var(--bg-elevated)',
-                    color: 'var(--text-primary)',
-                    border: '1px solid var(--border)',
-                  }}
-                />
-
-                {/* Submit */}
-                <motion.button
-                  whileTap={{ scale: 0.97 }}
-                  onClick={handleCreate}
-                  disabled={saving || !formAmount || !formCategory}
-                  className="w-full py-3 rounded-xl text-sm font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-60"
-                  style={{ background: 'var(--accent)' }}
-                >
-                  {saving && <Loader2 size={15} className="animate-spin" />}
-                  Simpan Transaksi
-                </motion.button>
-              </div>
-            </motion.div>
-          </>
+              {saving && <Loader2 size={15} className="animate-spin" />}
+              Simpan Transaksi
+            </motion.button>
+          </div>
+        </WorkspaceDialog>
         )}
       </AnimatePresence>
-    </PageTransition>
+    </WorkspacePage>
   )
 }

@@ -1,13 +1,12 @@
 'use client'
 
-import { motion } from 'framer-motion'
-
 interface ProgressBarProps {
   percent: number
   height?: number
   className?: string
   showLabel?: boolean
   color?: string
+  label?: string
 }
 
 function getColor(percent: number): string {
@@ -22,6 +21,7 @@ export default function ProgressBar({
   className = '',
   showLabel = false,
   color: colorProp,
+  label,
 }: ProgressBarProps) {
   const clamped = Math.min(100, Math.max(0, percent))
   const color = colorProp ?? getColor(clamped)
@@ -29,14 +29,15 @@ export default function ProgressBar({
   return (
     <div className={className}>
       <div
-        className="w-full rounded-full overflow-hidden"
+        className="w-full rounded-sm overflow-hidden"
+        role={label ? 'progressbar' : undefined}
+        aria-label={label}
+        aria-valuenow={label ? clamped : undefined}
         style={{ height, background: 'var(--bg-elevated)' }}
       >
-        <motion.div
-          initial={{ width: 0 }}
-          animate={{ width: `${clamped}%` }}
-          transition={{ duration: 0.8, ease: 'easeOut' }}
-          style={{ height: '100%', background: color, borderRadius: 9999 }}
+        <div
+          className="progress-fill"
+          style={{ transform: `scaleX(${clamped / 100})`, background: color }}
         />
       </div>
       {showLabel && (
