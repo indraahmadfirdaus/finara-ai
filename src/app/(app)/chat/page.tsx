@@ -75,24 +75,52 @@ export default function ChatPage() {
   useEffect(() => {
     const viewport = window.visualViewport
     const shell = shellRef.current
-    if (!viewport || !shell) return
-    function update() {
-      if (!viewport || !shell) return
+    if (!shell) return
+
+    const visibleHeight = () => viewport?.height ?? window.innerHeight
+    let restingHeight = visibleHeight()
+    let width = window.innerWidth
+    let frame = 0
+
+    const update = () => {
+      frame = 0
+      const height = visibleHeight()
       const editing = document.activeElement?.id === 'chat-message'
-      const inset = editing && viewport.scale === 1
+      if (width !== window.innerWidth) {
+        width = window.innerWidth
+        restingHeight = height
+      }
+      const atDefaultZoom = (viewport?.scale ?? 1) === 1
+      // A small height change can come from the browser toolbar alone.
+      const keyboardOpen = atDefaultZoom && restingHeight - height >= 120
+        && (editing || shell.hasAttribute('data-keyboard-open'))
+
+      if (atDefaultZoom && !keyboardOpen && (!editing || height > restingHeight)) {
+        restingHeight = height
+      }
+      shell.toggleAttribute('data-keyboard-open', keyboardOpen)
+      const inset = keyboardOpen && viewport
         ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
         : 0
       shell.style.setProperty('--keyboard-inset', inset + 'px')
     }
-    viewport.addEventListener('resize', update)
-    viewport.addEventListener('scroll', update)
-    shell.addEventListener('focusin', update)
-    shell.addEventListener('focusout', update)
+
+    function scheduleUpdate() {
+      if (!frame) frame = requestAnimationFrame(update)
+    }
+
+    window.addEventListener('resize', scheduleUpdate)
+    viewport?.addEventListener('resize', scheduleUpdate)
+    viewport?.addEventListener('scroll', scheduleUpdate)
+    shell.addEventListener('focusin', scheduleUpdate)
+    shell.addEventListener('focusout', scheduleUpdate)
     return () => {
-      viewport.removeEventListener('resize', update)
-      viewport.removeEventListener('scroll', update)
-      shell.removeEventListener('focusin', update)
-      shell.removeEventListener('focusout', update)
+      cancelAnimationFrame(frame)
+      window.removeEventListener('resize', scheduleUpdate)
+      viewport?.removeEventListener('resize', scheduleUpdate)
+      viewport?.removeEventListener('scroll', scheduleUpdate)
+      shell.removeEventListener('focusin', scheduleUpdate)
+      shell.removeEventListener('focusout', scheduleUpdate)
     }
   }, [])
 

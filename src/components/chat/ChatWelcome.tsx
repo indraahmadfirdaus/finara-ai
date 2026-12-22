@@ -1,4 +1,4 @@
-import { ArrowUpRight, Smartphone } from 'lucide-react'
+import { ArrowUpRight, ChevronDown, Smartphone } from 'lucide-react'
 import MascotOrb from '@/components/landing/MascotOrb'
 
 const hints = [
@@ -30,7 +30,7 @@ export default function ChatWelcome({ onHint, disabled }: { onHint: (h: string) 
       <p>Mau catat transaksi atau cek pengeluaran?</p>
       <div className="chat-hints">{hints.slice(0, 3).map(renderHint)}</div>
       <details className="chat-more-hints">
-        <summary>Pertanyaan lain</summary>
+        <summary>Pertanyaan lain <ChevronDown size={16} aria-hidden="true" /></summary>
         <div className="chat-hints">{hints.slice(3).map(renderHint)}</div>
       </details>
     </section>

@@ -30,7 +30,10 @@
 .chat-hints button:hover { color: var(--accent-light); border-color: var(--accent); }
 .chat-hints svg { flex: none; color: var(--accent-light); }
 .chat-more-hints { margin-top: 10px; }
-.chat-more-hints summary { cursor: pointer; width: fit-content; padding-block: 10px; color: var(--text-secondary); font-size: .875rem; }
+.chat-more-hints summary { display: flex; align-items: center; gap: 6px; list-style: none; cursor: pointer; width: fit-content; min-height: 44px; color: var(--text-secondary); font-size: .875rem; }
+.chat-more-hints summary::-webkit-details-marker { display: none; }
+.chat-more-hints summary svg { transition: transform .2s ease; }
+.chat-more-hints[open] summary svg { transform: rotate(180deg); }
 .chat-more-hints[open] summary { margin-bottom: 6px; }
 .chat-transcript { display: grid; gap: 27px; padding-block: 30px; overflow-wrap: anywhere; }
 .chat-user-message { justify-self: end; max-width: 84%; border-radius: 9px 9px 2px 9px; padding: 11px 14px; background: var(--accent-dim); line-height: 1.55; font-size: .9375rem; }
@@ -55,8 +58,8 @@
 @media (max-width: 1023px) {
   .app-shell:has(.chat-workspace) { --chat-nav-height: calc(64px + env(safe-area-inset-bottom)); }
   .app-shell:has(.chat-workspace) .app-main { padding-bottom: var(--chat-nav-height); }
-  .app-shell:has(.chat-composer textarea:focus) { --chat-nav-height: 0px; }
-  .app-shell:has(.chat-composer textarea:focus) .app-bottom-nav { display: none; }
+  .app-shell:has(.chat-workspace[data-keyboard-open]) { --chat-nav-height: 0px; }
+  .app-shell:has(.chat-workspace[data-keyboard-open]) .app-bottom-nav { display: none; }
 }
 @media (max-width: 610px) {
   .chat-hints { grid-template-columns: repeat(2, 1fr); }
