@@ -9,7 +9,7 @@ const stack = [
   { label: "Database", value: "Supabase (PostgreSQL)" },
   { label: "Auth", value: "Supabase Auth" },
   { label: "Animasi", value: "Framer Motion v12" },
-  { label: "Grafik", value: "Recharts" },
+  { label: "Grafik", value: "SVG dan CSS" },
 ];
 
 const usage = [

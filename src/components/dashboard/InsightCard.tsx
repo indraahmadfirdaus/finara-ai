@@ -43,10 +43,10 @@ export default function InsightCard({ card, index }: Props) {
 
             {/* Text + viz */}
             <div className="flex-1 min-w-0">
-              <p className="text-[13px] font-semibold leading-snug" style={{ color: 'var(--text-primary)' }}>
+              <p className="dash-insight-title text-[13px] font-semibold leading-snug" style={{ color: 'var(--text-primary)' }}>
                 {card.title}
               </p>
-              <p className="text-[12px] mt-1 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              <p className="dash-insight-description text-[12px] mt-1 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
                 {card.description}
               </p>
 
