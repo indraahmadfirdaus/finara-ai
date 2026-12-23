@@ -4,14 +4,14 @@ import { useState, useEffect, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { formatIDR } from '@/lib/utils/currency'
 import { formatDate } from '@/lib/utils/date'
-import { Plus, X, Loader2, Landmark, TrendingUp, Home, Car, Package, Clock, ArrowRight } from 'lucide-react'
+import { Plus, X, Loader2, Landmark, TrendingUp, Home, Car, Package, Clock, ArrowRight, Wrench } from 'lucide-react'
+import AssetMaintenanceDialog from '@/components/assets/AssetMaintenanceDialog'
 import WorkspacePage from '@/components/layout/WorkspacePage'
 import WorkspaceDialog from '@/components/layout/WorkspaceDialog'
 import WorkspaceError from '@/components/shared/WorkspaceError'
 import SkeletonLoader from '@/components/shared/SkeletonLoader'
 import EmptyState from '@/components/shared/EmptyState'
-
-type AssetType = 'bank' | 'investment' | 'property' | 'vehicle' | 'other'
+import { ASSET_TYPES, getMaintenanceOptions, type AssetType } from '@/lib/assets/categories'
 
 interface Asset {
   id: string
@@ -37,16 +37,6 @@ const TYPE_META: Record<AssetType, { label: string; icon: typeof Landmark; accen
   vehicle:    { label: 'Kendaraan',           icon: Car,        accent: 'var(--text-secondary)',  iconBg: 'var(--bg-elevated)',      iconColor: 'var(--text-secondary)' },
   other:      { label: 'Lainnya',             icon: Package,    accent: 'var(--text-muted)',      iconBg: 'var(--bg-elevated)',      iconColor: 'var(--text-muted)' },
 }
-
-const TYPE_ORDER: AssetType[] = ['bank', 'investment', 'property', 'vehicle', 'other']
-
-const ASSET_TYPE_OPTIONS: { value: AssetType; label: string }[] = [
-  { value: 'bank',       label: 'Rekening & Tabungan' },
-  { value: 'investment', label: 'Investasi' },
-  { value: 'property',   label: 'Properti' },
-  { value: 'vehicle',    label: 'Kendaraan' },
-  { value: 'other',      label: 'Lainnya' },
-]
 
 const containerVariants = { animate: { transition: { staggerChildren: 0.05, delayChildren: 0.1 } } }
 const itemVariants = {
@@ -78,6 +68,7 @@ export default function AssetsPage() {
   const [logAsset, setLogAsset] = useState<Asset | null>(null)
   const [logs, setLogs] = useState<ValueLog[]>([])
   const [logsLoading, setLogsLoading] = useState(false)
+  const [maintenanceAsset, setMaintenanceAsset] = useState<Asset | null>(null)
 
   const fetchAssets = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -170,7 +161,7 @@ export default function AssetsPage() {
     setLogsLoading(false)
   }
 
-  const grouped = TYPE_ORDER.reduce<Record<AssetType, Asset[]>>((acc, t) => {
+  const grouped = ASSET_TYPES.reduce<Record<AssetType, Asset[]>>((acc, t) => {
     acc[t] = assets.filter((a) => a.type === t)
     return acc
   }, { bank: [], investment: [], property: [], vehicle: [], other: [] })
@@ -206,11 +197,12 @@ export default function AssetsPage() {
           />
         ) : (
           <div className="space-y-5">
-            {TYPE_ORDER.map((type) => {
+            {ASSET_TYPES.map((type) => {
               const group = grouped[type]
               if (group.length === 0) return null
               const meta = TYPE_META[type]
               const Icon = meta.icon
+              const maintenance = getMaintenanceOptions(type)
               return (
                 <div key={type}>
                   <div className="flex items-center gap-2 mb-2">
@@ -244,6 +236,13 @@ export default function AssetsPage() {
                                   <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
                                     {asset.institution}
                                   </p>
+                                )}
+                                {maintenance && (
+                                  <button type="button" className="finara-text-link mt-1"
+                                    aria-label={`Biaya perawatan ${asset.name}`}
+                                    onClick={() => setMaintenanceAsset(asset)}>
+                                    <Wrench size={13} /> Perawatan
+                                  </button>
                                 )}
                               </div>
                               <div className="text-right max-w-[48%] break-words">
@@ -303,8 +302,8 @@ export default function AssetsPage() {
             <select id="assets-form-type" value={formType} onChange={(e) => setFormType(e.target.value as AssetType)}
               className="w-full px-4 py-3 rounded-xl text-sm outline-none"
               style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }}>
-              {ASSET_TYPE_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>{o.label}</option>
+              {ASSET_TYPES.map(type => (
+                <option key={type} value={type}>{TYPE_META[type].label}</option>
               ))}
             </select>
             <label className="workspace-label" htmlFor="assets-form-institution">Institusi (opsional)</label>
@@ -405,6 +404,12 @@ export default function AssetsPage() {
         </WorkspaceDialog>
         )}
       </AnimatePresence>
+      {maintenanceAsset && (
+        <AssetMaintenanceDialog key={maintenanceAsset.id} asset={maintenanceAsset}
+          categories={getMaintenanceOptions(maintenanceAsset.type)?.categories ?? []}
+          vehicle={maintenanceAsset.type === 'vehicle'}
+          onClose={() => setMaintenanceAsset(null)} />
+      )}
     </WorkspacePage>
   )
 }
