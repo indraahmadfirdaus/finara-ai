@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
 import { DEEPSEEK_MODEL, getDeepseekClient } from '@/lib/deepseek/client'
 import { getPeriodRange, getMonthKey } from '@/lib/utils/date'
@@ -7,8 +8,8 @@ const SYSTEM_PROMPT = `Kamu adalah analis keuangan pribadi yang komunikatif dan 
 User memberikanmu ringkasan data keuangan bulan ini.
 Tugasmu: hasilkan 3-5 insight yang paling actionable dan relevan.
 
-PENTING — balas HANYA dengan JSON array valid, tidak ada teks lain sebelum atau sesudah:
-[
+PENTING — balas dengan satu objek JSON valid dengan struktur berikut:
+{"insights": [
   {
     "icon": "<emoji tunggal>",
     "title": "<max 50 karakter>",
@@ -17,7 +18,7 @@ PENTING — balas HANYA dengan JSON array valid, tidak ada teks lain sebelum ata
     "viz_type": "<bar|progress|sparkline|donut|null>",
     "viz_data": <object sesuai viz_type, atau null>
   }
-]
+]}
 
 Aturan viz_data per viz_type:
 - "bar": { "items": [{ "label": string, "value": number, "percent": number }] } — max 5 items, sorted descending
@@ -33,6 +34,65 @@ Tag rules:
 - "info": saran proaktif, observasi menarik
 
 Prioritaskan insight yang membutuhkan tindakan user. Jangan ulangi topik yang sama.`
+
+const cardFields = {
+  icon: z.string().trim().min(1),
+  title: z.string().trim().min(1),
+  description: z.string().trim().min(1),
+  tag: z.enum(['warning', 'danger', 'good', 'info']),
+}
+
+const labeledValue = { label: z.string(), value: z.number() }
+const cardSchema = z.discriminatedUnion('viz_type', [
+  z.object({ ...cardFields, viz_type: z.null(), viz_data: z.null() }),
+  z.object({
+    ...cardFields,
+    viz_type: z.literal('bar'),
+    viz_data: z.object({
+      items: z.array(z.object({ ...labeledValue, percent: z.number() })).min(1).max(5),
+    }),
+  }),
+  z.object({
+    ...cardFields,
+    viz_type: z.literal('progress'),
+    viz_data: z.object({ ...labeledValue, max: z.number().positive(), percent: z.number() }),
+  }),
+  z.object({
+    ...cardFields,
+    viz_type: z.literal('sparkline'),
+    viz_data: z.object({ points: z.array(z.number()).min(1).max(14) }),
+  }),
+  z.object({
+    ...cardFields,
+    viz_type: z.literal('donut'),
+    viz_data: z.object({
+      segments: z.array(z.object({
+        ...labeledValue,
+        color: z.enum(['green', 'red', 'purple', 'amber']),
+      })).min(1).max(3),
+      center_label: z.string(),
+    }),
+  }),
+])
+
+function validCards(value: unknown): InsightCard[] {
+  if (!Array.isArray(value)) return []
+  const cards: InsightCard[] = []
+  for (const item of value) {
+    const card = cardSchema.safeParse(item)
+    if (card.success) cards.push(card.data)
+    if (cards.length === 5) break
+  }
+  return cards
+}
+
+function unavailable(status: number) {
+  return Response.json({
+    insights: [],
+    generated_at: new Date().toISOString(),
+    error: 'Finara gagal menganalisis saat ini, coba lagi.',
+  } satisfies InsightResponse, { status })
+}
 
 function buildSummary(
   txRows: { amount: number; type: string; category: string; date: string }[],
@@ -111,11 +171,12 @@ export async function GET(req: Request) {
       .eq('month', month)
       .order('generated_at', { ascending: false })
       .limit(1)
-      .single()
+      .maybeSingle()
 
-    if (cached) {
+    const insights = validCards(cached?.insights)
+    if (cached && insights.length > 0) {
       const response: InsightResponse = {
-        insights: cached.insights as InsightCard[],
+        insights,
         generated_at: cached.generated_at as string,
       }
       return Response.json(response)
@@ -152,12 +213,18 @@ export async function GET(req: Request) {
       .eq('settled', false),
   ])
 
+  const readError = txResult.error ?? budgetResult.error ?? goalResult.error ?? debtResult.error
+  if (readError) {
+    console.error('Dashboard insight data read failed', { code: readError.code })
+    return unavailable(503)
+  }
+
   const txRows = txResult.data ?? []
   const budgetRows = budgetResult.data ?? []
   const goalRows = goalResult.data ?? []
   const debtRows = debtResult.data ?? []
 
-  if (txRows.length === 0 && goalRows.length === 0 && debtRows.length === 0) {
+  if (txRows.length === 0 && budgetRows.length === 0 && goalRows.length === 0 && debtRows.length === 0) {
     const emptyResponse: InsightResponse = {
       insights: [{
         icon: '👋',
@@ -182,31 +249,39 @@ export async function GET(req: Request) {
         { role: 'system', content: SYSTEM_PROMPT },
         { role: 'user', content: JSON.stringify(summary) },
       ],
-      temperature: 0.4,
-      max_tokens: 1200,
-    })
+      response_format: { type: 'json_object' },
+      max_tokens: 2000,
+      ...{ thinking: { type: 'disabled' } },
+    }, { signal: req.signal, maxRetries: 0, timeout: 20_000 })
 
-    const raw = completion.choices[0]?.message?.content?.trim() ?? '[]'
-    const cleaned = raw.replace(/^```json?\n?/, '').replace(/\n?```$/, '')
-    const parsed: InsightCard[] = JSON.parse(cleaned)
-    const insights = parsed.slice(0, 5)
+    const choice = completion.choices[0]
+    const content = choice?.message.content?.trim()
+    if (choice?.finish_reason !== 'stop' || !content) {
+      console.warn('Dashboard insight completion was empty or incomplete', { finishReason: choice?.finish_reason })
+      return unavailable(502)
+    }
+
+    const parsed = z.object({ insights: z.array(z.unknown()) }).safeParse(JSON.parse(content))
+    const insights = validCards(parsed.data?.insights)
+    if (insights.length === 0) {
+      console.warn('Dashboard insight completion contained no valid cards')
+      return unavailable(502)
+    }
     const generated_at = new Date().toISOString()
 
-    // Persist to DB (upsert by inserting new row; latest is always fetched by order)
-    await supabase.from('dashboard_insights').insert({
+    const { error: cacheError } = await supabase.from('dashboard_insights').insert({
       user_id: userId,
       month,
       insights,
       generated_at,
     })
 
+    if (cacheError) console.warn('Dashboard insight cache write failed', { code: cacheError.code })
+
     const response: InsightResponse = { insights, generated_at }
     return Response.json(response)
-  } catch {
-    return Response.json({
-      insights: [],
-      generated_at: new Date().toISOString(),
-      error: 'Finara gagal menganalisis saat ini, coba lagi.',
-    } satisfies InsightResponse)
+  } catch (error) {
+    console.error('Dashboard insight generation failed', { name: error instanceof Error ? error.name : 'UnknownError' })
+    return unavailable(502)
   }
 }
