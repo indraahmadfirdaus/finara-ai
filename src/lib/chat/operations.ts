@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { getTodayKey, getMonthKey } from '../utils/date.ts'
+import { ASSET_TYPES } from '../assets/categories.ts'
 
 export const id = z.uuid().toLowerCase()
 export const date = z.iso.date()
@@ -9,7 +10,7 @@ const name = z.string().trim().min(1).max(120)
 const note = z.string().trim().max(1000)
 export const transactionType = z.enum(['income', 'expense'])
 const debtType = z.enum(['owe', 'lent'])
-const assetType = z.enum(['bank', 'investment', 'property', 'vehicle', 'other'])
+const assetType = z.enum(ASSET_TYPES)
 export const period = z.enum(['today', 'week', 'month', 'year'])
 export const navigation = z.enum(['/chat', '/dashboard', '/transactions', '/budgets', '/goals', '/debts', '/profile', '/assets'])
 

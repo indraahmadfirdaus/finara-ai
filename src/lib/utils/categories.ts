@@ -4,6 +4,8 @@
 export const EXPENSE_CATEGORIES = [
   'Makanan & Minuman',
   'Transportasi',
+  'Tol',
+  'Bensin',
   'Belanja',
   'Hiburan',
   'Kesehatan',
@@ -35,6 +37,8 @@ export const CATEGORY_COLORS: Record<string, string> = {
   // Expense
   'Makanan & Minuman': '#FB923C',   // orange
   'Transportasi':      '#818CF8',   // indigo
+  'Tol':               '#64748B',   // slate
+  'Bensin':            '#0D9488',   // teal
   'Belanja':           '#F472B6',   // pink
   'Hiburan':           '#34D399',   // emerald
   'Kesehatan':         '#F87171',   // red

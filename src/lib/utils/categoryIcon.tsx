@@ -1,7 +1,7 @@
 import {
   UtensilsCrossed, Car, ShoppingBag, Heart, GraduationCap, Gamepad2, Home, Plane,
   Gift, Briefcase, TrendingUp, Banknote, Repeat, Baby, Dog, CreditCard,
-  DollarSign, Sparkles, Wallet, Building2, Laptop, Receipt,
+  DollarSign, Sparkles, Wallet, Building2, Laptop, Receipt, Fuel, Route,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -15,6 +15,8 @@ interface CategoryMeta {
 const CANONICAL: Record<string, CategoryMeta> = {
   'Makanan & Minuman': { icon: UtensilsCrossed, bg: 'rgba(251,146,60,0.15)',  color: '#FB923C' },
   'Transportasi':      { icon: Car,             bg: 'rgba(129,140,248,0.15)', color: '#818CF8' },
+  'Tol':               { icon: Route,           bg: 'rgba(100,116,139,0.15)', color: '#64748B' },
+  'Bensin':            { icon: Fuel,            bg: 'rgba(13,148,136,0.15)',  color: '#0D9488' },
   'Belanja':           { icon: ShoppingBag,     bg: 'rgba(244,114,182,0.15)', color: '#F472B6' },
   'Hiburan':           { icon: Gamepad2,        bg: 'rgba(52,211,153,0.15)',  color: '#34D399' },
   'Kesehatan':         { icon: Heart,           bg: 'rgba(248,113,113,0.15)', color: '#F87171' },
@@ -64,7 +66,9 @@ const KEYWORD_MAP: Record<string, string> = {
   // Transportasi
   transport:          'Transportasi',
   transportasi:       'Transportasi',
-  bensin:             'Transportasi',
+  bensin:             'Bensin',
+  bbm:                'Bensin',
+  fuel:               'Bensin',
   parkir:             'Transportasi',
   ojek:               'Transportasi',
   grab:               'Transportasi',
@@ -74,9 +78,8 @@ const KEYWORD_MAP: Record<string, string> = {
   commuter:           'Transportasi',
   taksi:              'Transportasi',
   taxi:               'Transportasi',
-  toll:               'Transportasi',
-  tol:                'Transportasi',
-  fuel:               'Transportasi',
+  toll:               'Tol',
+  tol:                'Tol',
 
   // Belanja
   belanja:            'Belanja',
