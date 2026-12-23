@@ -5,9 +5,9 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { formatIDR } from '@/lib/utils/currency'
 import { formatRelative } from '@/lib/utils/date'
 import { Plus, X, Loader2, User, CheckCircle } from 'lucide-react'
-import TopBar from '@/components/layout/TopBar'
-import PageTransition from '@/components/layout/PageTransition'
-import MobileFAB from '@/components/layout/MobileFAB'
+import WorkspacePage from '@/components/layout/WorkspacePage'
+import WorkspaceDialog from '@/components/layout/WorkspaceDialog'
+import WorkspaceError from '@/components/shared/WorkspaceError'
 import SkeletonLoader from '@/components/shared/SkeletonLoader'
 import EmptyState from '@/components/shared/EmptyState'
 
@@ -31,6 +31,9 @@ const TAB_LABELS: Record<TabType, string> = { owe: 'Hutangku', lent: 'Piutangku'
 export default function DebtsPage() {
   const [debts, setDebts] = useState<Debt[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  const [settleError, setSettleError] = useState('')
   const [tab, setTab] = useState<TabType>('owe')
   const [showForm, setShowForm] = useState(false)
   const [formPerson, setFormPerson] = useState('')
@@ -40,48 +43,76 @@ export default function DebtsPage() {
   const [saving, setSaving] = useState(false)
   const [settledDebts, setSettledDebts] = useState<Debt[]>([])
   const [settledLoading, setSettledLoading] = useState(false)
+  const [settledError, setSettledError] = useState(false)
 
-  const fetchDebts = useCallback(async () => {
-    setLoading(true)
-    const res = await fetch('/api/debts?settled=false')
-    const data = await res.json()
-    setDebts(data.debts ?? [])
-    setLoading(false)
+  const fetchDebts = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const res = await fetch('/api/debts?settled=false', { signal })
+      if (!res.ok) throw new Error("Data unavailable")
+      const data = await res.json()
+      if (signal?.aborted) return
+      setDebts(data.debts ?? [])
+      setLoadError(false)
+    } catch {
+      if (!signal?.aborted) setLoadError(true)
+    } finally {
+      if (!signal?.aborted) setLoading(false)
+    }
   }, [])
 
-  useEffect(() => { fetchDebts() }, [fetchDebts])
+  useEffect(() => {
+    const controller = new AbortController()
+    const start = setTimeout(() => { void fetchDebts(controller.signal) }, 0)
+    return () => { clearTimeout(start); controller.abort() }
+  }, [fetchDebts])
 
   useEffect(() => {
     if (tab !== 'settled') return
-    setSettledLoading(true)
-    fetch('/api/debts?settled=true')
-      .then((r) => r.json())
-      .then((d) => { setSettledDebts(d.debts ?? []); setSettledLoading(false) })
+    const controller = new AbortController()
+    fetch('/api/debts?settled=true', { signal: controller.signal })
+      .then(r => { if (!r.ok) throw new Error('Data unavailable'); return r.json() })
+      .then(d => { if (!controller.signal.aborted) setSettledDebts(d.debts ?? []) })
+      .catch(() => { if (!controller.signal.aborted) setSettledError(true) })
+      .finally(() => { if (!controller.signal.aborted) setSettledLoading(false) })
+    return () => controller.abort()
   }, [tab])
 
   async function handleCreate() {
     if (!formPerson || !formAmount) return
+    setSaveError('')
     setSaving(true)
-    await fetch('/api/debts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ person: formPerson, amount: parseInt(formAmount), type: formType, note: formNote || undefined }),
-    })
-    await fetchDebts()
-    setSaving(false)
-    setShowForm(false)
-    setFormPerson('')
-    setFormAmount('')
-    setFormNote('')
+    try {
+      const response = await fetch('/api/debts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ person: formPerson, amount: parseInt(formAmount), type: formType, note: formNote || undefined }),
+      })
+      if (!response.ok) throw new Error('Perubahan ditolak')
+      await fetchDebts()
+      setShowForm(false)
+      setFormPerson('')
+      setFormAmount('')
+      setFormNote('')
+    } catch {
+      setSaveError('Perubahan gagal disimpan. Periksa isian lalu coba lagi.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   async function handleSettle(id: string) {
-    await fetch('/api/debts', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id }),
-    })
-    setDebts((prev) => prev.filter((d) => d.id !== id))
+    setSettleError('')
+    try {
+      const res = await fetch('/api/debts', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id }),
+      })
+      if (!res.ok) throw new Error('Pelunasan ditolak')
+      setDebts(prev => prev.filter(debt => debt.id !== id))
+    } catch {
+      setSettleError('Catatan gagal ditandai lunas. Coba lagi.')
+    }
   }
 
   const filtered = debts.filter((d) => d.type === tab)
@@ -89,71 +120,43 @@ export default function DebtsPage() {
   const totalLent = debts.filter((d) => d.type === 'lent').reduce((s, d) => s + d.amount, 0)
 
   return (
-    <PageTransition>
-      <TopBar title="Hutang & Piutang" />
+    <WorkspacePage title="Hutang & piutang" action={<button type="button" className="finara-button" onClick={() => { setSaveError(''); setShowForm(true) }}><Plus size={17} />Tambah catatan</button>}>
 
-      {/* Desktop page header */}
-      <div className="hidden lg:flex items-center justify-between px-6 py-5" style={{ borderBottom: '1px solid var(--border-light)' }}>
-        <h1 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>Hutang & Piutang</h1>
-        <motion.button
-          whileTap={{ scale: 0.9 }}
-          onClick={() => setShowForm(true)}
-          className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium text-white"
-          style={{ background: 'var(--accent)' }}
-        >
-          <Plus size={15} />
-          Tambah
-        </motion.button>
-      </div>
-
-      <div className="px-4 pt-3 lg:max-w-3xl lg:mx-auto lg:px-6">
-        {/* Summary cards */}
-        <div className="grid grid-cols-2 gap-3 mb-4">
-          <div className="rounded-xl p-3" style={{ background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.2)' }}>
-            <p className="text-xs mb-1" style={{ color: 'var(--text-muted)' }}>Total Hutangku</p>
-            <p className="text-sm font-bold" style={{ color: 'var(--danger)' }}>{formatIDR(totalOwe)}</p>
-          </div>
-          <div className="rounded-xl p-3" style={{ background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.2)' }}>
-            <p className="text-xs mb-1" style={{ color: 'var(--text-muted)' }}>Total Piutangku</p>
-            <p className="text-sm font-bold" style={{ color: 'var(--success)' }}>{formatIDR(totalLent)}</p>
-          </div>
-        </div>
-
+      <div className="min-w-0">
+        <dl className="workspace-summary debt-summary">
+          <div><dt>Hutang aktif</dt><dd className="workspace-value" style={{ color: 'var(--danger)' }}>{loading || loadError ? '\u2014' : formatIDR(totalOwe)}</dd></div>
+          <div><dt>Piutang aktif</dt><dd className="workspace-value" style={{ color: 'var(--success)' }}>{loading || loadError ? '\u2014' : formatIDR(totalLent)}</dd></div>
+        </dl>
         {/* Tabs */}
         <div className="flex relative mb-4">
           {(['owe', 'lent', 'settled'] as TabType[]).map((t) => (
-            <button key={t} onClick={() => setTab(t)} className="relative flex-1 py-2 text-xs font-semibold transition-colors"
+            <button key={t} aria-pressed={tab === t} onClick={() => { if (t === 'settled' && tab !== t) { setSettledLoading(true); setSettledError(false) }; setTab(t) }} className="relative flex-1 py-2 text-xs font-semibold transition-colors"
               style={{ color: tab === t ? 'var(--accent-light)' : 'var(--text-muted)' }}>
               {TAB_LABELS[t]}
               {tab === t && (
                 <motion.div layoutId="debt-tab-pill" className="absolute bottom-0 left-0 right-0 h-0.5 rounded-full"
-                  style={{ background: 'var(--accent)' }} transition={{ type: 'spring', stiffness: 400, damping: 30 }} />
+                  style={{ background: 'var(--button-bg)', color: 'var(--button-text)' }} transition={{ type: 'spring', stiffness: 400, damping: 30 }} />
               )}
             </button>
           ))}
         </div>
 
+        {settleError && <p role="alert" className="workspace-feedback">{settleError}</p>}
         {tab !== 'settled' && (
-          loading ? (
+          loadError ? <WorkspaceError onRetry={() => { setLoading(true); setLoadError(false); void fetchDebts() }} /> : loading ? (
             <div className="space-y-3">{[1, 2].map((i) => <SkeletonLoader key={i} variant="card" />)}</div>
           ) : filtered.length === 0 ? (
             <EmptyState
               title={tab === 'owe' ? 'Tidak ada hutang' : 'Tidak ada piutang'}
-              description={tab === 'owe' ? 'Yeay, kamu bebas hutang! 🎉' : 'Belum ada yang pinjem ke kamu'}
-              icon={tab === 'owe' ? '✨' : '💰'}
+              concept="debt"
             />
           ) : (
-            <motion.div variants={containerVariants} initial="initial" animate="animate" className="space-y-3">
+            <motion.div variants={containerVariants} initial={false} animate="animate" className="workspace-ledger">
               <AnimatePresence>
                 {filtered.map((d) => (
                   <motion.div key={d.id} variants={itemVariants}
                     exit={{ x: -100, opacity: 0, height: 0 }}
-                    className="rounded-2xl p-4"
-                    style={{
-                      background: 'var(--bg-surface)',
-                      border: `1px solid var(--border)`,
-                      borderLeft: `3px solid ${d.type === 'owe' ? 'var(--danger)' : 'var(--success)'}`,
-                    }}>
+                    className="py-4">
                     <div className="flex items-start justify-between">
                       <div className="flex items-center gap-2">
                         <div className="w-9 h-9 rounded-xl flex items-center justify-center"
@@ -185,15 +188,15 @@ export default function DebtsPage() {
         )}
 
         {tab === 'settled' && (
-          settledLoading ? (
+          settledError ? <p role="alert" className="text-sm">Riwayat gagal dimuat. Pilih tab lain lalu buka kembali.</p> : settledLoading ? (
             <div className="space-y-3">{[1, 2].map((i) => <SkeletonLoader key={i} variant="card" />)}</div>
           ) : settledDebts.length === 0 ? (
-            <EmptyState icon="✓" title="Belum ada yang lunas" description="Hutang dan piutang yang sudah diselesaikan akan muncul di sini" />
+            <EmptyState concept="debt" title="Belum ada yang lunas" description="Hutang dan piutang yang sudah diselesaikan akan muncul di sini" />
           ) : (
-            <motion.div variants={containerVariants} initial="initial" animate="animate" className="space-y-2">
+            <motion.div variants={containerVariants} initial={false} animate="animate" className="workspace-ledger">
               {settledDebts.map((d) => (
                 <motion.div key={d.id} variants={itemVariants}
-                  className="flex items-center gap-3 rounded-xl p-3"
+                  className="flex items-center gap-3"
                   style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', opacity: 0.7 }}>
                   <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0"
                     style={{ background: 'rgba(107,114,128,0.12)' }}>
@@ -217,54 +220,47 @@ export default function DebtsPage() {
         )}
       </div>
 
-      <MobileFAB onClick={() => setShowForm(true)} label="Tambah Hutang/Piutang" />
 
       <AnimatePresence>
         {showForm && (
-          <>
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              className="fixed inset-0 z-40" style={{ background: 'rgba(0,0,0,0.6)' }}
-              onClick={() => setShowForm(false)} />
-            <motion.div initial={{ opacity: 0, y: 50 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 50 }}
-              transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-              className="fixed bottom-20 left-4 right-4 z-50 rounded-2xl p-5 max-h-[85dvh] overflow-y-auto"
-              style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom, 0px))' }}>
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>Tambah Hutang/Piutang</h3>
-                <button onClick={() => setShowForm(false)} style={{ color: 'var(--text-muted)' }}><X size={18} /></button>
-              </div>
+          <WorkspaceDialog label="Tambah Hutang/Piutang" error={saveError} onClose={() => { setSaveError(''); setShowForm(false) }}>
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>Tambah Hutang/Piutang</h3>
+            <button type="button" aria-label="Tutup" onClick={() => setShowForm(false)} style={{ color: 'var(--text-muted)' }}><X size={18} /></button>
+          </div>
 
-              <div className="flex gap-2 mb-3">
-                {(['owe', 'lent'] as ('owe' | 'lent')[]).map((t) => (
-                  <button key={t} onClick={() => setFormType(t)}
-                    className="flex-1 py-2 rounded-xl text-xs font-medium transition-all"
-                    style={formType === t ? { background: 'var(--accent)', color: 'white' } : { background: 'var(--bg-elevated)', color: 'var(--text-secondary)', border: '1px solid var(--border)' }}>
-                    {t === 'owe' ? 'Hutangku' : 'Piutangku'}
-                  </button>
-                ))}
-              </div>
+          <div className="flex gap-2 mb-3">
+            {(['owe', 'lent'] as ('owe' | 'lent')[]).map((t) => (
+              <button key={t} onClick={() => setFormType(t)}
+                className="flex-1 py-2 rounded-xl text-xs font-medium transition-all"
+                style={formType === t ? { background: 'var(--accent)', color: 'white' } : { background: 'var(--bg-elevated)', color: 'var(--text-secondary)', border: '1px solid var(--border)' }}>
+                {t === 'owe' ? 'Hutangku' : 'Piutangku'}
+              </button>
+            ))}
+          </div>
 
-              <div className="space-y-3">
-                <input type="text" value={formPerson} onChange={(e) => setFormPerson(e.target.value)} placeholder="Nama orang"
-                  className="w-full px-4 py-3 rounded-xl text-sm outline-none"
-                  style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
-                <input type="number" value={formAmount} onChange={(e) => setFormAmount(e.target.value)} placeholder="Jumlah (Rp)"
-                  className="w-full px-4 py-3 rounded-xl text-sm outline-none"
-                  style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
-                <input type="text" value={formNote} onChange={(e) => setFormNote(e.target.value)} placeholder="Keterangan (opsional)"
-                  className="w-full px-4 py-3 rounded-xl text-sm outline-none"
-                  style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
-                <motion.button whileTap={{ scale: 0.97 }} onClick={handleCreate} disabled={saving || !formPerson || !formAmount}
-                  className="w-full py-3 rounded-xl text-sm font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-60"
-                  style={{ background: 'var(--accent)' }}>
-                  {saving ? <Loader2 size={15} className="animate-spin" /> : null}
-                  Simpan
-                </motion.button>
-              </div>
-            </motion.div>
-          </>
+          <div className="space-y-3">
+            <label className="workspace-label" htmlFor="debts-form-person">Nama</label>
+            <input id="debts-form-person" type="text" value={formPerson} onChange={(e) => setFormPerson(e.target.value)} placeholder="Nama orang"
+              className="w-full px-4 py-3 rounded-xl text-sm outline-none"
+              style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
+            <label className="workspace-label" htmlFor="debts-form-amount">Jumlah (Rp)</label>
+            <input id="debts-form-amount" inputMode="numeric" type="number" value={formAmount} onChange={(e) => setFormAmount(e.target.value)} placeholder="Jumlah (Rp)"
+              className="w-full px-4 py-3 rounded-xl text-sm outline-none"
+              style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
+            <label className="workspace-label" htmlFor="debts-form-note">Catatan (opsional)</label>
+            <input id="debts-form-note" type="text" value={formNote} onChange={(e) => setFormNote(e.target.value)} placeholder="Keterangan (opsional)"
+              className="w-full px-4 py-3 rounded-xl text-sm outline-none"
+              style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
+            <motion.button whileTap={{ scale: 0.97 }} onClick={handleCreate} disabled={saving || !formPerson || !formAmount}
+              className="finara-button">
+              {saving ? <Loader2 size={15} className="animate-spin" /> : null}
+              Simpan
+            </motion.button>
+          </div>
+        </WorkspaceDialog>
         )}
       </AnimatePresence>
-    </PageTransition>
+    </WorkspacePage>
   )
 }

@@ -1,6 +1,5 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
 import type { DonutData } from '@/lib/dashboard/insightTypes'
 
 const COLOR_MAP: Record<string, string> = {
@@ -11,29 +10,12 @@ const COLOR_MAP: Record<string, string> = {
 }
 
 export default function InsightDonut({ data }: { data: DonutData }) {
-  const circleRefs = useRef<(SVGCircleElement | null)[]>([])
-
   const R = 36
   const cx = 48
   const cy = 48
   const circumference = 2 * Math.PI * R
 
   const total = data.segments.reduce((s, seg) => s + seg.value, 0) || 1
-  let cumPercent = 0
-
-  useEffect(() => {
-    circleRefs.current.forEach((el, i) => {
-      if (!el) return
-      const seg = data.segments[i]
-      const pct = seg.value / total
-      const dash = pct * circumference
-      el.style.strokeDasharray = `0 ${circumference}`
-      setTimeout(() => {
-        el.style.transition = 'stroke-dasharray 0.8s cubic-bezier(0.4,0,0.2,1)'
-        el.style.strokeDasharray = `${dash} ${circumference - dash}`
-      }, i * 150)
-    })
-  }, [data.segments, circumference, total])
 
   return (
     <div className="mt-3 flex items-center gap-4">
@@ -41,17 +23,17 @@ export default function InsightDonut({ data }: { data: DonutData }) {
         <svg viewBox="0 0 96 96" style={{ width: 96, height: 96, transform: 'rotate(-90deg)' }}>
           <circle cx={cx} cy={cy} r={R} fill="none" stroke="var(--bg-base)" strokeWidth="10" />
           {data.segments.map((seg, i) => {
-            const offset = cumPercent * circumference
-            cumPercent += seg.value / total
+            const before = data.segments.slice(0, i).reduce((sum, segment) => sum + segment.value, 0)
+            const offset = before / total * circumference
+            const dash = seg.value / total * circumference
             return (
               <circle
                 key={i}
-                ref={el => { circleRefs.current[i] = el }}
                 cx={cx} cy={cy} r={R}
                 fill="none"
                 stroke={COLOR_MAP[seg.color] ?? 'var(--accent)'}
                 strokeWidth="10"
-                strokeDasharray={`0 ${circumference}`}
+                strokeDasharray={[dash, circumference - dash].join(" ")}
                 strokeDashoffset={-offset}
                 strokeLinecap="round"
               />

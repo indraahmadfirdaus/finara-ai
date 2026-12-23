@@ -15,12 +15,15 @@ export function SideNavProvider({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false)
 
   useEffect(() => {
-    if (localStorage.getItem(COLLAPSED_KEY) === 'true') setCollapsed(true)
+    const frame = requestAnimationFrame(() => {
+      if (localStorage.getItem(COLLAPSED_KEY) === 'true') setCollapsed(true)
+    })
+    return () => cancelAnimationFrame(frame)
   }, [])
 
   // Sync CSS var so fixed-positioned children can react without JS
   useEffect(() => {
-    document.documentElement.style.setProperty('--sidenav-w', collapsed ? '64px' : '256px')
+    document.documentElement.style.setProperty('--sidenav-w', collapsed ? '64px' : '218px')
   }, [collapsed])
 
   function toggle() {

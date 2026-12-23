@@ -4,9 +4,9 @@ import { useState, useEffect, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { formatIDR } from '@/lib/utils/currency'
 import { Plus, X, Loader2, Target, CheckCircle } from 'lucide-react'
-import TopBar from '@/components/layout/TopBar'
-import PageTransition from '@/components/layout/PageTransition'
-import MobileFAB from '@/components/layout/MobileFAB'
+import WorkspacePage from '@/components/layout/WorkspacePage'
+import WorkspaceDialog from '@/components/layout/WorkspaceDialog'
+import WorkspaceError from '@/components/shared/WorkspaceError'
 import ProgressBar from '@/components/shared/ProgressBar'
 import SkeletonLoader from '@/components/shared/SkeletonLoader'
 import EmptyState from '@/components/shared/EmptyState'
@@ -25,6 +25,8 @@ const itemVariants = { initial: { y: 10, opacity: 0 }, animate: { y: 0, opacity:
 export default function GoalsPage() {
   const [goals, setGoals] = useState<Goal[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
+  const [saveError, setSaveError] = useState('')
   const [showForm, setShowForm] = useState(false)
   const [formName, setFormName] = useState('')
   const [formTarget, setFormTarget] = useState('')
@@ -34,81 +36,91 @@ export default function GoalsPage() {
   const [depositAmount, setDepositAmount] = useState('')
   const [depositing, setDepositing] = useState(false)
 
-  const fetchGoals = useCallback(async () => {
-    setLoading(true)
-    const res = await fetch('/api/goals')
-    const data = await res.json()
-    setGoals(data.goals ?? [])
-    setLoading(false)
+  const fetchGoals = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const res = await fetch('/api/goals', { signal })
+      if (!res.ok) throw new Error("Data unavailable")
+      const data = await res.json()
+      if (signal?.aborted) return
+      setGoals(data.goals ?? [])
+      setLoadError(false)
+    } catch {
+      if (!signal?.aborted) setLoadError(true)
+    } finally {
+      if (!signal?.aborted) setLoading(false)
+    }
   }, [])
 
-  useEffect(() => { fetchGoals() }, [fetchGoals])
+  useEffect(() => {
+    const controller = new AbortController()
+    const start = setTimeout(() => { void fetchGoals(controller.signal) }, 0)
+    return () => { clearTimeout(start); controller.abort() }
+  }, [fetchGoals])
 
   async function handleCreate() {
     if (!formName || !formTarget) return
+    setSaveError('')
     setSaving(true)
-    await fetch('/api/goals', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: formName,
-        target_amount: parseInt(formTarget),
-        deadline: formDeadline || null,
-      }),
-    })
-    await fetchGoals()
-    setSaving(false)
-    setShowForm(false)
-    setFormName('')
-    setFormTarget('')
-    setFormDeadline('')
+    try {
+      const response = await fetch('/api/goals', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: formName,
+          target_amount: parseInt(formTarget),
+          deadline: formDeadline || null,
+        }),
+      })
+      if (!response.ok) throw new Error('Perubahan ditolak')
+      await fetchGoals()
+      setShowForm(false)
+      setFormName('')
+      setFormTarget('')
+      setFormDeadline('')
+    } catch {
+      setSaveError('Perubahan gagal disimpan. Periksa isian lalu coba lagi.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   async function handleDeposit() {
     if (!depositGoalId || !depositAmount) return
+    setSaveError('')
     setDepositing(true)
-    await fetch('/api/goals', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: depositGoalId, amount: parseInt(depositAmount) }),
-    })
-    await fetchGoals()
-    setDepositing(false)
-    setDepositGoalId(null)
-    setDepositAmount('')
+    try {
+      const response = await fetch('/api/goals', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: depositGoalId, amount: parseInt(depositAmount) }),
+      })
+      if (!response.ok) throw new Error('Perubahan ditolak')
+      await fetchGoals()
+      setDepositGoalId(null)
+      setDepositAmount('')
+    } catch {
+      setSaveError('Perubahan gagal disimpan. Periksa isian lalu coba lagi.')
+    } finally {
+      setDepositing(false)
+    }
   }
 
   return (
-    <PageTransition>
-      <TopBar title="Goals" />
+    <WorkspacePage title="Target tabungan" action={<button type="button" className="finara-button" onClick={() => { setSaveError(''); setShowForm(true) }}><Plus size={17} />Tambah target</button>}>
 
-      {/* Desktop page header */}
-      <div className="hidden lg:flex items-center justify-between px-6 py-5" style={{ borderBottom: '1px solid var(--border-light)' }}>
-        <h1 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>Goals</h1>
-        <motion.button
-          whileTap={{ scale: 0.9 }}
-          onClick={() => setShowForm(true)}
-          className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium text-white"
-          style={{ background: 'var(--accent)' }}
-        >
-          <Plus size={15} />
-          Tambah Goal
-        </motion.button>
-      </div>
-
-      <div className="px-4 pt-3 lg:max-w-3xl lg:mx-auto lg:px-6">
-        {loading ? (
+      <div className="min-w-0">
+        {loadError ? <WorkspaceError onRetry={() => { setLoading(true); setLoadError(false); void fetchGoals() }} /> : loading ? (
           <div className="space-y-3">
             {[1, 2].map((i) => <SkeletonLoader key={i} variant="card" />)}
           </div>
         ) : goals.length === 0 ? (
           <EmptyState
-            title="Belum ada goals"
-            description="Buat target tabungan untuk masa depanmu"
-            icon="🎯"
+            title="Belum ada target tabungan"
+            description="Tambah target untuk mulai mencatat setoran."
+            concept="savings"
           />
         ) : (
-          <motion.div variants={containerVariants} initial="initial" animate="animate" className="space-y-3">
+          <motion.div variants={containerVariants} initial={false} animate="animate" className="workspace-ledger">
             {goals.map((g) => {
               const percent = g.target_amount > 0 ? (g.current_amount / g.target_amount) * 100 : 0
               const isDone = percent >= 100
@@ -117,11 +129,7 @@ export default function GoalsPage() {
                 <motion.div
                   key={g.id}
                   variants={itemVariants}
-                  className="rounded-2xl p-4"
-                  style={{
-                    background: isDone ? 'rgba(34,197,94,0.08)' : 'var(--bg-surface)',
-                    border: `1px solid ${isDone ? 'var(--success)' : 'var(--border)'}`,
-                  }}
+                  className="py-4"
                 >
                   <div className="flex items-start justify-between mb-2">
                     <div className="flex items-center gap-2">
@@ -141,7 +149,7 @@ export default function GoalsPage() {
                         </p>
                         {g.deadline && (
                           <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                            Deadline: {g.deadline}
+                            Target tanggal {g.deadline}
                           </p>
                         )}
                       </div>
@@ -151,7 +159,7 @@ export default function GoalsPage() {
                     </p>
                   </div>
 
-                  <ProgressBar percent={percent} height={5} className="mb-2" />
+                  <ProgressBar percent={percent} height={5} className="mb-2" color={isDone ? 'var(--success)' : 'var(--accent)'} label={`Progres ${g.name}`} />
 
                   <div className="flex items-center justify-between">
                     <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
@@ -160,7 +168,7 @@ export default function GoalsPage() {
                     {!isDone && (
                       <motion.button
                         whileTap={{ scale: 0.9 }}
-                        onClick={() => setDepositGoalId(g.id)}
+                        onClick={() => { setSaveError(''); setDepositGoalId(g.id) }}
                         className="text-xs px-3 py-2 rounded-lg font-medium"
                         style={{ background: 'var(--accent-dim)', color: 'var(--accent-light)' }}
                       >
@@ -175,70 +183,55 @@ export default function GoalsPage() {
         )}
       </div>
 
-      <MobileFAB onClick={() => setShowForm(true)} label="Tambah Goal" />
 
       {/* Modals */}
       <AnimatePresence>
         {showForm && (
-          <>
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              className="fixed inset-0 z-40" style={{ background: 'rgba(0,0,0,0.6)' }}
-              onClick={() => setShowForm(false)} />
-            <motion.div initial={{ opacity: 0, y: 50 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 50 }}
-              transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-              className="fixed bottom-20 left-4 right-4 z-50 rounded-2xl p-5 max-h-[85dvh] overflow-y-auto"
-              style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom, 0px))' }}>
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>Tambah Goal</h3>
-                <button onClick={() => setShowForm(false)} style={{ color: 'var(--text-muted)' }}><X size={18} /></button>
-              </div>
-              <div className="space-y-3">
-                <input type="text" value={formName} onChange={(e) => setFormName(e.target.value)} placeholder="Nama goal (misal: Liburan Jepang)"
-                  className="w-full px-4 py-3 rounded-xl text-sm outline-none"
-                  style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
-                <input type="number" value={formTarget} onChange={(e) => setFormTarget(e.target.value)} placeholder="Target (Rp)"
-                  className="w-full px-4 py-3 rounded-xl text-sm outline-none"
-                  style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
-                <input type="date" value={formDeadline} onChange={(e) => setFormDeadline(e.target.value)}
-                  className="w-full px-4 py-3 rounded-xl text-sm outline-none"
-                  style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
-                <motion.button whileTap={{ scale: 0.97 }} onClick={handleCreate} disabled={saving || !formName || !formTarget}
-                  className="w-full py-3 rounded-xl text-sm font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-60"
-                  style={{ background: 'var(--accent)' }}>
-                  {saving ? <Loader2 size={15} className="animate-spin" /> : null}
-                  Buat Goal
-                </motion.button>
-              </div>
-            </motion.div>
-          </>
+          <WorkspaceDialog label="Tambah target" error={saveError} onClose={() => { setSaveError(''); setShowForm(false) }}>
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>Tambah target</h3>
+            <button type="button" aria-label="Tutup" onClick={() => setShowForm(false)} style={{ color: 'var(--text-muted)' }}><X size={18} /></button>
+          </div>
+          <div className="space-y-3">
+            <label className="workspace-label" htmlFor="goals-form-name">Nama target</label>
+            <input id="goals-form-name" type="text" value={formName} onChange={(e) => setFormName(e.target.value)} placeholder="Nama goal (misal: Liburan Jepang)"
+              className="w-full px-4 py-3 rounded-xl text-sm outline-none"
+              style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
+            <label className="workspace-label" htmlFor="goals-form-target">Jumlah target (Rp)</label>
+            <input id="goals-form-target" inputMode="numeric" type="number" value={formTarget} onChange={(e) => setFormTarget(e.target.value)} placeholder="Target (Rp)"
+              className="w-full px-4 py-3 rounded-xl text-sm outline-none"
+              style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
+            <label className="workspace-label" htmlFor="goals-form-deadline">Target tanggal (opsional)</label>
+            <input id="goals-form-deadline" type="date" value={formDeadline} onChange={(e) => setFormDeadline(e.target.value)}
+              className="w-full px-4 py-3 rounded-xl text-sm outline-none"
+              style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
+            <motion.button whileTap={{ scale: 0.97 }} onClick={handleCreate} disabled={saving || !formName || !formTarget}
+              className="finara-button">
+              {saving ? <Loader2 size={15} className="animate-spin" /> : null}
+              Simpan target
+            </motion.button>
+          </div>
+        </WorkspaceDialog>
         )}
 
         {depositGoalId && (
-          <>
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              className="fixed inset-0 z-40" style={{ background: 'rgba(0,0,0,0.6)' }}
-              onClick={() => setDepositGoalId(null)} />
-            <motion.div initial={{ opacity: 0, y: 50 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 50 }}
-              transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-              className="fixed bottom-20 left-4 right-4 z-50 rounded-2xl p-5 max-h-[85dvh] overflow-y-auto"
-              style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom, 0px))' }}>
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>Setor Dana</h3>
-                <button onClick={() => setDepositGoalId(null)} style={{ color: 'var(--text-muted)' }}><X size={18} /></button>
-              </div>
-              <input type="number" value={depositAmount} onChange={(e) => setDepositAmount(e.target.value)} placeholder="Jumlah (Rp)"
-                className="w-full px-4 py-3 rounded-xl text-sm outline-none mb-3"
-                style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
-              <motion.button whileTap={{ scale: 0.97 }} onClick={handleDeposit} disabled={depositing || !depositAmount}
-                className="w-full py-3 rounded-xl text-sm font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-60"
-                style={{ background: 'var(--accent)' }}>
-                {depositing ? <Loader2 size={15} className="animate-spin" /> : null}
-                Setor Sekarang
-              </motion.button>
-            </motion.div>
-          </>
+          <WorkspaceDialog label="Setor Dana" error={saveError} onClose={() => { setSaveError(''); setDepositGoalId(null) }}>
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>Setor Dana</h3>
+            <button type="button" aria-label="Tutup" onClick={() => setDepositGoalId(null)} style={{ color: 'var(--text-muted)' }}><X size={18} /></button>
+          </div>
+          <label className="workspace-label" htmlFor="goals-deposit-amount">Jumlah setoran (Rp)</label>
+          <input id="goals-deposit-amount" inputMode="numeric" type="number" value={depositAmount} onChange={(e) => setDepositAmount(e.target.value)} placeholder="Jumlah (Rp)"
+            className="w-full px-4 py-3 rounded-xl text-sm outline-none mb-3"
+            style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
+          <motion.button whileTap={{ scale: 0.97 }} onClick={handleDeposit} disabled={depositing || !depositAmount}
+            className="finara-button">
+            {depositing ? <Loader2 size={15} className="animate-spin" /> : null}
+            Setor Sekarang
+          </motion.button>
+        </WorkspaceDialog>
         )}
       </AnimatePresence>
-    </PageTransition>
+    </WorkspacePage>
   )
 }

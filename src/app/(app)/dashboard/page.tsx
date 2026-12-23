@@ -2,10 +2,11 @@ export const dynamic = 'force-dynamic'
 
 import { createClient } from '@/lib/supabase/server'
 import { getPeriodRange } from '@/lib/utils/date'
-import TopBar from '@/components/layout/TopBar'
-import PageTransition from '@/components/layout/PageTransition'
 import BalanceHero from '@/components/dashboard/BalanceHero'
 import InsightSection from '@/components/dashboard/InsightSection'
+import { formatIDR } from '@/lib/utils/currency'
+import FinanceIllustration from '@/components/shared/FinanceIllustration'
+import '@/components/dashboard/dashboard.css'
 
 async function getDashboardData() {
   const supabase = await createClient()
@@ -18,7 +19,7 @@ async function getDashboardData() {
 
   const { data: txRows } = await supabase
     .from('transactions')
-    .select('amount, type')
+    .select('amount, type, category')
     .eq('user_id', userId)
     .gte('date', range.start)
     .lte('date', range.end)
@@ -26,33 +27,54 @@ async function getDashboardData() {
 
   const rows = txRows ?? []
   const income = rows.filter(r => r.type === 'income').reduce((s, r) => s + r.amount, 0)
-  const expense = rows.filter(r => r.type === 'expense').reduce((s, r) => s + r.amount, 0)
+  const expenses = rows.filter(r => r.type === 'expense')
+  const expense = expenses.reduce((s, r) => s + r.amount, 0)
+  const categoryTotals = new Map<string, number>()
+  for (const row of expenses) {
+    const category = row.category || 'Tanpa kategori'
+    categoryTotals.set(category, (categoryTotals.get(category) ?? 0) + row.amount)
+  }
 
-  return { income, expense, balance: income - expense }
+  const categories = [...categoryTotals].sort((a, b) => b[1] - a[1])
+  return { income, expense, balance: income - expense, categories, monthStart: range.start }
 }
 
 export default async function DashboardPage() {
   const data = await getDashboardData()
+  const month = data && new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+    .format(new Date(data.monthStart))
 
   return (
-    <PageTransition>
-      <TopBar title="Dashboard" />
-
-      <div className="hidden lg:flex items-center justify-between px-6 py-5" style={{ borderBottom: '1px solid var(--border-light)' }}>
-        <h1 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>Dashboard</h1>
-        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Bulan ini</p>
+    <div className="dash-page">
+      <header className="dash-title">
+        <h1>Ringkasan keuangan<span>.</span></h1>
+        <p className="metadata">{month ?? 'Bulan ini'}</p>
+      </header>
+      <BalanceHero income={data?.income ?? 0} expense={data?.expense ?? 0} balance={data?.balance ?? 0} />
+      <div className="dash-details">
+        <InsightSection>
+          <section className="dash-section" aria-labelledby="dash-categories">
+            <h2 id="dash-categories">Pengeluaran per kategori</h2>
+            {data?.categories.length ? (
+              <ul className="dash-categories">
+                {data.categories.map(([category, amount]) => (
+                  <li key={category}>
+                    <p><span>{category}</span><strong>{formatIDR(amount)}</strong></p>
+                    <div className="dash-category-track" aria-hidden="true">
+                      <div style={{ width: `${data.expense > 0 ? amount / data.expense * 100 : 0}%` }} />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="dash-empty">
+                <FinanceIllustration concept="receipt" />
+                <p>Belum ada pengeluaran bulan ini.</p>
+              </div>
+            )}
+          </section>
+        </InsightSection>
       </div>
-
-      <div className="pb-24 lg:p-6 lg:max-w-2xl lg:mx-auto">
-        <div className="lg:mb-4">
-          <BalanceHero
-            income={data?.income ?? 0}
-            expense={data?.expense ?? 0}
-            balance={data?.balance ?? 0}
-          />
-        </div>
-        <InsightSection />
-      </div>
-    </PageTransition>
+    </div>
   )
 }

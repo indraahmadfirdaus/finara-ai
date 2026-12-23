@@ -1,11 +1,8 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
 import type { SparklineData } from '@/lib/dashboard/insightTypes'
 
 export default function InsightSparkline({ data }: { data: SparklineData }) {
-  const pathRef = useRef<SVGPolylineElement>(null)
-
   const points = data.points
   if (points.length < 2) return null
 
@@ -27,18 +24,6 @@ export default function InsightSparkline({ data }: { data: SparklineData }) {
   const isDown = points[points.length - 1] <= points[0]
   const strokeColor = isDown ? 'var(--success)' : 'var(--danger)'
 
-  useEffect(() => {
-    const el = pathRef.current
-    if (!el) return
-    const len = el.getTotalLength?.() ?? 300
-    el.style.strokeDasharray = `${len}`
-    el.style.strokeDashoffset = `${len}`
-    requestAnimationFrame(() => {
-      el.style.transition = 'stroke-dashoffset 1s cubic-bezier(0.4,0,0.2,1)'
-      el.style.strokeDashoffset = '0'
-    })
-  }, [])
-
   return (
     <div className="mt-3 w-full overflow-hidden rounded-lg" style={{ background: 'var(--bg-base)' }}>
       <svg
@@ -48,7 +33,6 @@ export default function InsightSparkline({ data }: { data: SparklineData }) {
         preserveAspectRatio="none"
       >
         <polyline
-          ref={pathRef}
           points={polylinePoints}
           fill="none"
           stroke={strokeColor}

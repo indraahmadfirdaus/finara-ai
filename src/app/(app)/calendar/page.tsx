@@ -1,14 +1,13 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { formatIDR, formatCompactIDR } from '@/lib/utils/currency'
 import { formatDate, getMonthLabel, getTodayKey } from '@/lib/utils/date'
 import { getCategoryMeta } from '@/lib/utils/categoryIcon'
-import TopBar from '@/components/layout/TopBar'
-import PageTransition from '@/components/layout/PageTransition'
-import MobileFAB from '@/components/layout/MobileFAB'
+import WorkspacePage from '@/components/layout/WorkspacePage'
+import WorkspaceDialog from '@/components/layout/WorkspaceDialog'
+import WorkspaceError from '@/components/shared/WorkspaceError'
 
 interface Transaction {
   id: string
@@ -85,282 +84,122 @@ export default function CalendarPage() {
   const [txMap, setTxMap] = useState<Map<string, DayData>>(new Map())
   const [loading, setLoading] = useState(true)
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
-  const [slideDir, setSlideDir] = useState<1 | -1>(1)
+  const [loadError, setLoadError] = useState(false)
 
-  const fetchMonth = useCallback(async (month: Date) => {
-    setLoading(true)
+
+  const fetchMonth = useCallback(async (month: Date, signal?: AbortSignal) => {
     try {
       const { dateFrom, dateTo } = getMonthRange(month)
-      const res = await fetch(`/api/transactions?date_from=${dateFrom}&date_to=${dateTo}&limit=500`)
+      const res = await fetch(`/api/transactions?date_from=${dateFrom}&date_to=${dateTo}&limit=500`, { signal })
+      if (!res.ok) throw new Error('Data unavailable')
       const data = await res.json()
+      if (signal?.aborted) return
       setTxMap(buildTxMap(data.transactions ?? []))
-    } catch (err) {
-      console.error('[CalendarPage] fetchMonth failed:', err)
+      setLoadError(false)
+    } catch {
+      if (!signal?.aborted) setLoadError(true)
     } finally {
-      setLoading(false)
+      if (!signal?.aborted) setLoading(false)
     }
   }, [])
 
-  useEffect(() => { fetchMonth(activeMonth) }, [activeMonth, fetchMonth])
+  useEffect(() => {
+    const controller = new AbortController()
+    const start = setTimeout(() => { void fetchMonth(activeMonth, controller.signal) }, 0)
+    return () => { clearTimeout(start); controller.abort() }
+  }, [activeMonth, fetchMonth])
 
-  function prevMonth() {
-    setSlideDir(-1)
+  function stepMonth(step: number) {
+    setLoading(true)
+    setLoadError(false)
     setSelectedDate(null)
-    setActiveMonth((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1))
-  }
-  function nextMonth() {
-    setSlideDir(1)
-    setSelectedDate(null)
-    setActiveMonth((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1))
+    setActiveMonth(date => new Date(date.getFullYear(), date.getMonth() + step, 1))
   }
 
   const cells = buildCalendarDays(activeMonth)
   const today = getTodayKey()
-
-  const monthLabel = getMonthLabel(
-    `${activeMonth.getFullYear()}-${String(activeMonth.getMonth() + 1).padStart(2, '0')}`
-  )
-
-  const monthIncome = Array.from(txMap.values()).reduce((s, d) => s + d.income, 0)
-  const monthExpense = Array.from(txMap.values()).reduce((s, d) => s + d.expense, 0)
+  const monthLabel = getMonthLabel(`${activeMonth.getFullYear()}-${String(activeMonth.getMonth() + 1).padStart(2, '0')}`)
+  const monthIncome = Array.from(txMap.values()).reduce((sum, day) => sum + day.income, 0)
+  const monthExpense = Array.from(txMap.values()).reduce((sum, day) => sum + day.expense, 0)
   const net = monthIncome - monthExpense
-
   const drawerData = selectedDate ? txMap.get(selectedDate) : undefined
 
   return (
-    <PageTransition>
-      <TopBar title="Kalender" />
-
-      {/* Desktop header */}
-      <div className="hidden lg:flex items-center px-6 py-5" style={{ borderBottom: '1px solid var(--border-light)' }}>
-        <h1 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>Kalender</h1>
-      </div>
-
-      <div className="px-4 pt-3 pb-8 lg:max-w-3xl lg:mx-auto lg:px-6">
-
-        {/* Month summary bar */}
-        <div
-          className="rounded-2xl px-4 py-3 flex items-center justify-between mb-4"
-          style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}
-        >
-          <span className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>{monthLabel}</span>
-          <div className="flex items-center gap-3 text-xs font-semibold">
-            <span style={{ color: 'var(--success)' }}>+{formatIDR(monthIncome)}</span>
-            <span style={{ color: 'var(--danger)' }}>−{formatIDR(monthExpense)}</span>
-            <span style={{ color: net >= 0 ? 'var(--success)' : 'var(--danger)' }}>
-              {net >= 0 ? '+' : '−'}{formatIDR(Math.abs(net))}
-            </span>
+    <WorkspacePage title="Kalender">
+      <div className="calendar-layout">
+        <section aria-label="Kalender transaksi">
+          <div className="calendar-month">
+            <button className="icon-button" type="button" aria-label="Bulan sebelumnya" onClick={() => stepMonth(-1)}><ChevronLeft size={20} /></button>
+            <h2 className="workspace-subtitle" aria-live="polite">{monthLabel}</h2>
+            <button className="icon-button" type="button" aria-label="Bulan berikutnya" onClick={() => stepMonth(1)}><ChevronRight size={20} /></button>
           </div>
-        </div>
-
-        {/* Month navigation header */}
-        <div className="flex items-center justify-between mb-3">
-          <motion.button
-            whileTap={{ scale: 0.9 }}
-            onClick={prevMonth}
-            className="w-8 h-8 rounded-xl flex items-center justify-center"
-            style={{ color: 'var(--text-secondary)' }}
-            onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-elevated)')}
-            onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-          >
-            <ChevronLeft size={18} />
-          </motion.button>
-          <p className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>{monthLabel}</p>
-          <motion.button
-            whileTap={{ scale: 0.9 }}
-            onClick={nextMonth}
-            className="w-8 h-8 rounded-xl flex items-center justify-center"
-            style={{ color: 'var(--text-secondary)' }}
-            onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-elevated)')}
-            onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-          >
-            <ChevronRight size={18} />
-          </motion.button>
-        </div>
-
-        {/* Day-of-week header row */}
-        <div className="grid grid-cols-7 mb-1">
-          {DAY_LABELS.map((d) => (
-            <div key={d} className="text-center py-1">
-              <span className="text-[10px] font-semibold" style={{ color: 'var(--text-muted)' }}>{d}</span>
-            </div>
-          ))}
-        </div>
-
-        {/* Calendar grid */}
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={`${activeMonth.getFullYear()}-${activeMonth.getMonth()}`}
-            initial={{ x: slideDir * 20, opacity: 0 }}
-            animate={{ x: 0, opacity: 1 }}
-            exit={{ x: slideDir * -20, opacity: 0 }}
-            transition={{ duration: 0.2, ease: 'easeInOut' }}
-            className="grid grid-cols-7 gap-0.5"
-          >
-            {cells.map((cell) => {
-              const dayData = txMap.get(cell.key)
-              const isToday = cell.key === today
-              const isSelected = cell.key === selectedDate
-
-              const summaryText = (() => {
-                if (!dayData) return null
-                const { income, expense } = dayData
-                const net = income - expense
-                const dots = []
-                if (income > 0) dots.push(<span key="i" className="inline-block w-1.5 h-1.5 rounded-full" style={{ background: 'var(--success)' }} />)
-                if (expense > 0) dots.push(<span key="e" className="inline-block w-1.5 h-1.5 rounded-full" style={{ background: 'var(--danger)' }} />)
-                return (
-                  <span className="flex items-center gap-0.5">
-                    {dots}
-                    <span className="text-[11px] font-semibold leading-none ml-0.5" style={{ color: net >= 0 ? 'var(--success)' : 'var(--danger)' }}>
-                      {net >= 0 ? '+' : '−'}{formatCompactIDR(Math.abs(net))}
-                    </span>
-                  </span>
-                )
-              })()
-
+          {loadError && <WorkspaceError onRetry={() => { setLoading(true); setLoadError(false); void fetchMonth(activeMonth) }} />}
+          <div className="calendar-weekdays" aria-hidden="true">
+            {DAY_LABELS.map(label => <span key={label}>{label}</span>)}
+          </div>
+          <div className="calendar-days" aria-busy={loading || undefined}>
+            {cells.map(cell => {
+              const data = loading || loadError ? undefined : txMap.get(cell.key)
+              const isToday = today === cell.key
+              const balance = data ? data.income - data.expense : 0
               return (
-                <motion.button
-                  key={cell.key}
-                  whileTap={cell.isCurrentMonth ? { scale: 0.92 } : undefined}
-                  onClick={() => {
-                    if (!cell.isCurrentMonth) return
-                    setSelectedDate(cell.key === selectedDate ? null : cell.key)
-                  }}
-                  className="flex flex-col items-start justify-between rounded-xl p-1.5 h-16 lg:h-16 relative overflow-hidden"
-                  style={{
-                    opacity: cell.isCurrentMonth ? 1 : 0.25,
-                    background: isSelected ? 'var(--accent-dim)' : 'transparent',
-                    border: isToday ? '1px solid var(--accent)' : '1px solid transparent',
-                    cursor: cell.isCurrentMonth ? 'pointer' : 'default',
-                  }}
+                <button
+                  type="button" key={cell.key} disabled={!cell.isCurrentMonth || loading || loadError}
+                  aria-label={formatDate(cell.key)}
+                  aria-current={isToday ? 'date' : undefined}
+                  onClick={() => setSelectedDate(cell.key)}
                 >
-                  <span
-                    className="text-sm font-semibold leading-none"
-                    style={{ color: isToday ? 'var(--accent-light)' : 'var(--text-primary)' }}
-                  >
-                    {cell.date.getDate()}
-                  </span>
-                  {summaryText && (
-                    <span className="w-full text-left">
-                      {summaryText}
-                    </span>
-                  )}
-                </motion.button>
+                  <span>{cell.date.getDate()}</span>
+                  {data && <span className="calendar-indicators" aria-hidden="true">
+                    {data.income > 0 && <i style={{ background: 'var(--success)' }} />}
+                    {data.expense > 0 && <i style={{ background: 'var(--danger)' }} />}
+                    <small className="calendar-day-amount" style={{ color: balance < 0 ? 'var(--danger)' : 'var(--text-secondary)' }}>{balance < 0 ? '−' : '+'}{formatCompactIDR(Math.abs(balance))}</small>
+                  </span>}
+                </button>
               )
             })}
-          </motion.div>
-        </AnimatePresence>
+          </div>
+          <div className="calendar-key">
+            <span><i style={{ background: 'var(--success)' }} /> Pemasukan</span>
+            <span><i style={{ background: 'var(--danger)' }} /> Pengeluaran</span>
+          </div>
+        </section>
+        <section className="workspace-section calendar-summary">
+          <h2>Arus kas bulan ini</h2>
+          <p className="workspace-value">{loading || loadError ? '—' : formatIDR(net)}</p>
+          <dl className="workspace-ledger mt-3">
+            <div><dt>Pemasukan</dt><dd>{loading || loadError ? '—' : formatIDR(monthIncome)}</dd></div>
+            <div><dt>Pengeluaran</dt><dd>{loading || loadError ? '—' : formatIDR(monthExpense)}</dd></div>
+          </dl>
+        </section>
       </div>
 
-      {/* DayDrawer */}
-      <AnimatePresence>
-        {selectedDate && (
-          <>
-            {/* Backdrop */}
-            <motion.div
-              key="backdrop"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.18 }}
-              className="fixed inset-0 z-40"
-              style={{ background: 'rgba(0,0,0,0.4)', backdropFilter: 'blur(2px)' }}
-              onClick={() => setSelectedDate(null)}
-            />
-
-            {/* Sheet */}
-            <motion.div
-              key="drawer"
-              initial={{ y: '100%' }}
-              animate={{ y: 0 }}
-              exit={{ y: '100%' }}
-              transition={{ type: 'spring', stiffness: 380, damping: 34 }}
-              className="fixed bottom-0 left-0 right-0 z-50 rounded-t-2xl lg:max-w-lg lg:mx-auto lg:left-0 lg:right-0"
-              style={{
-                background: 'var(--bg-surface)',
-                border: '1px solid var(--border)',
-                borderBottom: 'none',
-                paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom, 0px))',
-              }}
-            >
-              {/* Drag handle */}
-              <div className="flex justify-center pt-3 pb-1">
-                <div className="w-10 h-1 rounded-full" style={{ background: 'var(--border)' }} />
-              </div>
-
-              <div className="px-4 pb-2 pt-1">
-                <p className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
-                  {formatDate(selectedDate)}
-                </p>
-                {drawerData && (
-                  <div className="flex items-center gap-3 mt-0.5 text-sm font-semibold">
-                    {drawerData.income > 0 && (
-                      <span style={{ color: 'var(--success)' }}>+{formatIDR(drawerData.income)}</span>
-                    )}
-                    {drawerData.expense > 0 && (
-                      <span style={{ color: 'var(--danger)' }}>−{formatIDR(drawerData.expense)}</span>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <div style={{ height: 1, background: 'var(--border-light)' }} />
-
-              {/* Transaction list */}
-              <div className="max-h-[50vh] overflow-y-auto px-4 py-2">
-                {!drawerData || drawerData.txs.length === 0 ? (
-                  <p className="text-sm py-6 text-center" style={{ color: 'var(--text-muted)' }}>
-                    Tidak ada transaksi
-                  </p>
-                ) : (
-                  <motion.div
-                    initial="hidden"
-                    animate="visible"
-                    variants={{ visible: { transition: { staggerChildren: 0.04, delayChildren: 0.05 } } }}
-                    className="flex flex-col gap-0"
-                  >
-                    {drawerData.txs.map((tx, idx) => {
-                      const { icon: Icon, bg, color } = getCategoryMeta(tx.category, tx.type)
-                      const isLast = idx === drawerData.txs.length - 1
-                      return (
-                        <motion.div
-                          key={tx.id}
-                          variants={{
-                            hidden: { opacity: 0, x: -6 },
-                            visible: { opacity: 1, x: 0, transition: { type: 'spring', stiffness: 400, damping: 28 } },
-                          }}
-                          className="flex items-center gap-3 py-3"
-                          style={!isLast ? { borderBottom: '1px solid var(--border-light)' } : undefined}
-                        >
-                          <div
-                            className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
-                            style={{ background: bg }}
-                          >
-                            <Icon size={15} style={{ color }} />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <p className="text-sm font-medium truncate" style={{ color: 'var(--text-primary)' }}>
-                              {tx.note ?? tx.category}
-                            </p>
-                            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{tx.category}</p>
-                          </div>
-                          <p
-                            className="text-sm font-semibold flex-shrink-0"
-                            style={{ color: tx.type === 'income' ? 'var(--success)' : 'var(--danger)' }}
-                          >
-                            {tx.type === 'income' ? '+' : '−'}{formatIDR(tx.amount)}
-                          </p>
-                        </motion.div>
-                      )
-                    })}
-                  </motion.div>
-                )}
-              </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
-    </PageTransition>
+      {selectedDate && (
+        <WorkspaceDialog label="Transaksi harian" onClose={() => setSelectedDate(null)}>
+          <div className="flex items-center justify-between gap-3">
+            <h3>{formatDate(selectedDate)}</h3>
+            <button type="button" className="icon-button" aria-label="Tutup" onClick={() => setSelectedDate(null)}><X size={19} /></button>
+          </div>
+          {drawerData ? <>
+            <p className="text-sm mb-3">
+              {drawerData.income > 0 && <span className="mr-3" style={{ color: 'var(--success)' }}>+{formatIDR(drawerData.income)}</span>}
+              {drawerData.expense > 0 && <span style={{ color: 'var(--danger)' }}>−{formatIDR(drawerData.expense)}</span>}
+            </p>
+            <ul className="workspace-ledger">
+              {drawerData.txs.map(tx => {
+                const { icon: Icon } = getCategoryMeta(tx.category, tx.type)
+                return (
+                  <li className="calendar-entry" key={tx.id}>
+                    <Icon size={17} aria-hidden="true" />
+                    <div><p className="font-semibold">{tx.note || tx.category}</p><p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{tx.category}</p></div>
+                    <span style={{ color: tx.type === 'income' ? 'var(--success)' : 'var(--danger)' }}>{tx.type === 'income' ? '+' : '−'}{formatIDR(tx.amount)}</span>
+                  </li>
+                )
+              })}
+            </ul>
+          </> : <p className="py-4 text-sm" style={{ color: 'var(--text-secondary)' }}>Tidak ada transaksi pada tanggal ini.</p>}
+        </WorkspaceDialog>
+      )}
+    </WorkspacePage>
   )
 }

@@ -74,7 +74,8 @@ export default function HistoryDrawer({ open, onClose, onRestore }: HistoryDrawe
 
   useEffect(() => {
     if (!open) return
-    setLoading(true)
+    const controller = new AbortController()
+    const frame = requestAnimationFrame(() => setLoading(true))
     const supabase = createClient()
     supabase
       .from('chat_history')
@@ -83,11 +84,27 @@ export default function HistoryDrawer({ open, onClose, onRestore }: HistoryDrawe
       .in('role', ['user', 'assistant'])
       .order('created_at', { ascending: true })
       .limit(400)
+      .abortSignal(controller.signal)
       .then(({ data }) => {
+        cancelAnimationFrame(frame)
+        if (controller.signal.aborted) return
         if (data) setSessions(groupBySession(data as HistoryRow[]))
         setLoading(false)
       })
+    return () => {
+      cancelAnimationFrame(frame)
+      controller.abort()
+    }
   }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    function onEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onEscape)
+    return () => window.removeEventListener('keydown', onEscape)
+  }, [open, onClose])
 
   async function handleDeleteSession(sessionId: string, e: React.MouseEvent) {
     e.stopPropagation()
@@ -105,7 +122,7 @@ export default function HistoryDrawer({ open, onClose, onRestore }: HistoryDrawe
             exit={{ opacity: 0 }}
             onClick={onClose}
             className="fixed inset-0 z-40"
-            style={{ background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}
+            style={{ background: 'rgba(0,0,0,0.4)' }}
           />
 
           <motion.div
@@ -113,7 +130,7 @@ export default function HistoryDrawer({ open, onClose, onRestore }: HistoryDrawe
             animate={{ x: 0 }}
             exit={{ x: '-100%' }}
             transition={{ type: 'spring', stiffness: 380, damping: 36 }}
-            className="fixed left-0 top-0 bottom-0 z-50 w-80 flex flex-col"
+            className="fixed left-0 top-0 bottom-0 z-50 w-80 max-w-[calc(100vw-28px)] flex flex-col"
             style={{ background: 'var(--bg-surface)', borderRight: '1px solid var(--border-light)' }}
           >
             <div

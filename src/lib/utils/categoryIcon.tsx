@@ -1,9 +1,7 @@
 import {
-  UtensilsCrossed, Car, ShoppingBag, Zap, Heart, GraduationCap, Gamepad2,
-  Home, Plane, Coffee, Gift, Briefcase, TrendingUp, Banknote, Repeat,
-  PiggyBank, Shirt, Smartphone, Dumbbell, Baby, Dog, Music, BookOpen,
-  Wrench, Bus, Fuel, CreditCard, DollarSign, Sparkles, Users, Wallet,
-  Building2, Laptop, Receipt, Droplets,
+  UtensilsCrossed, Car, ShoppingBag, Heart, GraduationCap, Gamepad2, Home, Plane,
+  Gift, Briefcase, TrendingUp, Banknote, Repeat, Baby, Dog, CreditCard,
+  DollarSign, Sparkles, Wallet, Building2, Laptop, Receipt,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 

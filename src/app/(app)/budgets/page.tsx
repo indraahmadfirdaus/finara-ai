@@ -4,9 +4,9 @@ import { useState, useEffect, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { formatIDR } from '@/lib/utils/currency'
 import { Plus, X, Loader2 } from 'lucide-react'
-import TopBar from '@/components/layout/TopBar'
-import PageTransition from '@/components/layout/PageTransition'
-import MobileFAB from '@/components/layout/MobileFAB'
+import WorkspacePage from '@/components/layout/WorkspacePage'
+import WorkspaceDialog from '@/components/layout/WorkspaceDialog'
+import WorkspaceError from '@/components/shared/WorkspaceError'
 import ProgressBar from '@/components/shared/ProgressBar'
 import SkeletonLoader from '@/components/shared/SkeletonLoader'
 import EmptyState from '@/components/shared/EmptyState'
@@ -27,78 +27,80 @@ const itemVariants = { initial: { y: 10, opacity: 0 }, animate: { y: 0, opacity:
 export default function BudgetsPage() {
   const [budgets, setBudgets] = useState<Budget[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
+  const [saveError, setSaveError] = useState('')
   const [showForm, setShowForm] = useState(false)
   const [formCategory, setFormCategory] = useState(EXPENSE_CATEGORIES[0])
   const [formLimit, setFormLimit] = useState('')
   const [saving, setSaving] = useState(false)
 
-  const fetchBudgets = useCallback(async () => {
-    setLoading(true)
-    const res = await fetch('/api/budgets')
-    const data = await res.json()
-    setBudgets(data.budgets ?? [])
-    setLoading(false)
+  const fetchBudgets = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const res = await fetch('/api/budgets', { signal })
+      if (!res.ok) throw new Error("Data unavailable")
+      const data = await res.json()
+      if (signal?.aborted) return
+      setBudgets(data.budgets ?? [])
+      setLoadError(false)
+    } catch {
+      if (!signal?.aborted) setLoadError(true)
+    } finally {
+      if (!signal?.aborted) setLoading(false)
+    }
   }, [])
 
   useEffect(() => {
-    fetchBudgets()
+    const controller = new AbortController()
+    const start = setTimeout(() => { void fetchBudgets(controller.signal) }, 0)
+    return () => { clearTimeout(start); controller.abort() }
   }, [fetchBudgets])
 
   async function handleSave() {
     if (!formLimit) return
+    setSaveError('')
     setSaving(true)
-    await fetch('/api/budgets', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ category: formCategory, limit_amount: parseInt(formLimit.replace(/\D/g, '')) }),
-    })
-    await fetchBudgets()
-    setSaving(false)
-    setShowForm(false)
-    setFormLimit('')
+    try {
+      const response = await fetch('/api/budgets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ category: formCategory, limit_amount: parseInt(formLimit.replace(/\D/g, '')) }),
+      })
+      if (!response.ok) throw new Error('Perubahan ditolak')
+      await fetchBudgets()
+      setShowForm(false)
+      setFormLimit('')
+    } catch {
+      setSaveError('Perubahan gagal disimpan. Periksa isian lalu coba lagi.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
-    <PageTransition>
-      <TopBar title="Anggaran" />
+    <WorkspacePage title="Anggaran" action={<button type="button" className="finara-button" onClick={() => { setSaveError(''); setShowForm(true) }}><Plus size={17} />Tambah anggaran</button>}>
 
-      {/* Desktop page header */}
-      <div className="hidden lg:flex items-center justify-between px-6 py-5" style={{ borderBottom: '1px solid var(--border-light)' }}>
-        <h1 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>Anggaran</h1>
-        <motion.button
-          whileTap={{ scale: 0.9 }}
-          onClick={() => setShowForm(true)}
-          className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium text-white"
-          style={{ background: 'var(--accent)' }}
-        >
-          <Plus size={15} />
-          Tambah Anggaran
-        </motion.button>
-      </div>
-
-      <div className="px-4 pt-3 lg:max-w-3xl lg:mx-auto lg:px-6">
-        {loading ? (
+      <div className="min-w-0">
+        {loadError ? <WorkspaceError onRetry={() => { setLoading(true); setLoadError(false); void fetchBudgets() }} /> : loading ? (
           <div className="space-y-3">
             {[1, 2, 3].map((i) => <SkeletonLoader key={i} variant="card" />)}
           </div>
         ) : budgets.length === 0 && !showForm ? (
           <EmptyState
             title="Belum ada anggaran"
-            description="Tambah anggaran untuk kontrol pengeluaranmu"
-            icon="📊"
+            description="Tetapkan batas belanja untuk satu kategori."
+            concept="budget"
           />
         ) : (
-          <motion.div variants={containerVariants} initial="initial" animate="animate" className="space-y-3">
+          <motion.div variants={containerVariants} initial={false} animate="animate" className="workspace-ledger">
             {budgets.map((b) => {
               const { icon: Icon, bg, color } = getCategoryMeta(b.category, 'expense')
               const isOver = b.used > b.limit_amount
-              const barColor = isOver ? 'var(--danger)' : b.percent >= 80 ? '#FBBF24' : color
+              const barColor = isOver ? 'var(--danger)' : b.percent >= 80 ? 'var(--warning)' : 'var(--accent)'
               return (
                 <motion.div
                   key={b.id}
                   variants={itemVariants}
-                  className="rounded-2xl p-4"
-                  style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}
+                  className="py-4"
                 >
                   <div className="flex items-center gap-3 mb-3">
                     <div
@@ -112,7 +114,7 @@ export default function BudgetsPage() {
                         {b.category}
                       </p>
                       <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                        Limit {formatIDR(b.limit_amount)}
+                        Batas {formatIDR(b.limit_amount)}
                       </p>
                     </div>
                     <p
@@ -122,14 +124,14 @@ export default function BudgetsPage() {
                       {b.percent.toFixed(0)}%
                     </p>
                   </div>
-                  <ProgressBar percent={b.percent} height={6} className="mb-2" color={barColor} />
+                  <ProgressBar percent={b.percent} height={6} className="mb-2" color={barColor} label={`Penggunaan anggaran ${b.category}`} />
                   <div className="flex items-center justify-between text-xs">
                     <span style={{ color: 'var(--text-muted)' }}>
                       Terpakai {formatIDR(b.used)}
                     </span>
                     <span style={{ color: isOver ? 'var(--danger)' : 'var(--text-secondary)' }}>
                       {isOver
-                        ? `Over ${formatIDR(b.used - b.limit_amount)}`
+                        ? `Lewat batas ${formatIDR(b.used - b.limit_amount)}`
                         : `Sisa ${formatIDR(b.limit_amount - b.used)}`}
                     </span>
                   </div>
@@ -140,81 +142,62 @@ export default function BudgetsPage() {
         )}
       </div>
 
-      <MobileFAB onClick={() => setShowForm(true)} label="Tambah Anggaran" />
 
       {/* Add budget modal */}
       <AnimatePresence>
         {showForm && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 z-40"
-              style={{ background: 'rgba(0,0,0,0.6)' }}
-              onClick={() => setShowForm(false)}
-            />
-            <motion.div
-              initial={{ opacity: 0, y: 50 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 50 }}
-              transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-              className="fixed bottom-20 left-4 right-4 z-50 rounded-2xl p-5 max-h-[85dvh] overflow-y-auto"
-              style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom, 0px))' }}
-            >
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>
-                  Tambah Anggaran
-                </h3>
-                <button onClick={() => setShowForm(false)} style={{ color: 'var(--text-muted)' }}>
-                  <X size={18} />
-                </button>
-              </div>
+          <WorkspaceDialog label="Tambah Anggaran" error={saveError} onClose={() => { setSaveError(''); setShowForm(false) }}>
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>
+              Tambah Anggaran
+            </h3>
+            <button type="button" aria-label="Tutup" onClick={() => setShowForm(false)} style={{ color: 'var(--text-muted)' }}>
+              <X size={18} />
+            </button>
+          </div>
 
-              <div className="space-y-3">
-                <div>
-                  <label className="text-xs mb-1.5 block" style={{ color: 'var(--text-secondary)' }}>
-                    Kategori
-                  </label>
-                  <select
-                    value={formCategory}
-                    onChange={(e) => setFormCategory(e.target.value)}
-                    className="w-full px-4 py-3 rounded-xl text-sm outline-none"
-                    style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }}
-                  >
-                    {EXPENSE_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="text-xs mb-1.5 block" style={{ color: 'var(--text-secondary)' }}>
-                    Limit (Rp)
-                  </label>
-                  <input
-                    type="number"
-                    value={formLimit}
-                    onChange={(e) => setFormLimit(e.target.value)}
-                    placeholder="1000000"
-                    className="w-full px-4 py-3 rounded-xl text-sm outline-none"
-                    style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }}
-                  />
-                </div>
-                <motion.button
-                  whileTap={{ scale: 0.97 }}
-                  onClick={handleSave}
-                  disabled={saving || !formLimit}
-                  className="w-full py-3 rounded-xl text-sm font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-60"
-                  style={{ background: 'var(--accent)' }}
-                >
-                  {saving ? <Loader2 size={15} className="animate-spin" /> : null}
-                  Simpan
-                </motion.button>
-              </div>
-            </motion.div>
-          </>
+          <div className="space-y-3">
+            <div>
+              <label htmlFor="budgets-form-category" className="text-xs mb-1.5 block" style={{ color: 'var(--text-secondary)' }}>
+                Kategori
+              </label>
+              <select id="budgets-form-category"
+                value={formCategory}
+                onChange={(e) => setFormCategory(e.target.value)}
+                className="w-full px-4 py-3 rounded-xl text-sm outline-none"
+                style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }}
+              >
+                {EXPENSE_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="budgets-form-limit" className="text-xs mb-1.5 block" style={{ color: 'var(--text-secondary)' }}>
+                Limit (Rp)
+              </label>
+              <input id="budgets-form-limit" inputMode="numeric"
+                type="number"
+                value={formLimit}
+                onChange={(e) => setFormLimit(e.target.value)}
+                placeholder="1000000"
+                className="w-full px-4 py-3 rounded-xl text-sm outline-none"
+                style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }}
+              />
+            </div>
+            <motion.button
+              whileTap={{ scale: 0.97 }}
+              onClick={handleSave}
+              disabled={saving || !formLimit}
+              className="finara-button"
+            >
+              {saving ? <Loader2 size={15} className="animate-spin" /> : null}
+              Simpan
+            </motion.button>
+          </div>
+        </WorkspaceDialog>
         )}
       </AnimatePresence>
-    </PageTransition>
+    </WorkspacePage>
   )
 }

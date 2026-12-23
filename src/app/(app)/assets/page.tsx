@@ -2,13 +2,12 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { formatIDR, formatCompactIDR } from '@/lib/utils/currency'
+import { formatIDR } from '@/lib/utils/currency'
 import { formatDate } from '@/lib/utils/date'
 import { Plus, X, Loader2, Landmark, TrendingUp, Home, Car, Package, Clock, ArrowRight } from 'lucide-react'
-import TopBar from '@/components/layout/TopBar'
-import PageTransition from '@/components/layout/PageTransition'
-import MobileFAB from '@/components/layout/MobileFAB'
-import AnimatedNumber from '@/components/shared/AnimatedNumber'
+import WorkspacePage from '@/components/layout/WorkspacePage'
+import WorkspaceDialog from '@/components/layout/WorkspaceDialog'
+import WorkspaceError from '@/components/shared/WorkspaceError'
 import SkeletonLoader from '@/components/shared/SkeletonLoader'
 import EmptyState from '@/components/shared/EmptyState'
 
@@ -60,6 +59,8 @@ export default function AssetsPage() {
   const [totalAssets, setTotalAssets] = useState(0)
   const [totalDebts, setTotalDebts] = useState(0)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
+  const [saveError, setSaveError] = useState('')
 
   const [showAddModal, setShowAddModal] = useState(false)
   const [formName, setFormName] = useState('')
@@ -78,61 +79,86 @@ export default function AssetsPage() {
   const [logs, setLogs] = useState<ValueLog[]>([])
   const [logsLoading, setLogsLoading] = useState(false)
 
-  const fetchAssets = useCallback(async () => {
-    setLoading(true)
-    const [assetsRes, debtsRes] = await Promise.all([
-      fetch('/api/assets'),
-      fetch('/api/debts?settled=false'),
-    ])
-    const assetsData = await assetsRes.json()
-    const debtsData = await debtsRes.json()
-    setAssets(assetsData.assets ?? [])
-    setTotalAssets(assetsData.total ?? 0)
-    const debtTotal = (debtsData.debts ?? [])
-      .filter((d: { type: string }) => d.type === 'owe')
-      .reduce((s: number, d: { amount: number }) => s + d.amount, 0)
-    setTotalDebts(debtTotal)
-    setLoading(false)
+  const fetchAssets = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const [assetsRes, debtsRes] = await Promise.all([
+        fetch('/api/assets', { signal }),
+        fetch('/api/debts?settled=false', { signal }),
+      ])
+      if (!assetsRes.ok || !debtsRes.ok) throw new Error("Data unavailable")
+      const assetsData = await assetsRes.json()
+      const debtsData = await debtsRes.json()
+      if (signal?.aborted) return
+      setAssets(assetsData.assets ?? [])
+      setTotalAssets(assetsData.total ?? 0)
+      const debtTotal = (debtsData.debts ?? [])
+        .filter((d: { type: string }) => d.type === 'owe')
+        .reduce((s: number, d: { amount: number }) => s + d.amount, 0)
+      setTotalDebts(debtTotal)
+      setLoadError(false)
+    } catch {
+      if (!signal?.aborted) setLoadError(true)
+    } finally {
+      if (!signal?.aborted) setLoading(false)
+    }
   }, [])
 
-  useEffect(() => { fetchAssets() }, [fetchAssets])
+  useEffect(() => {
+    const controller = new AbortController()
+    const start = setTimeout(() => { void fetchAssets(controller.signal) }, 0)
+    return () => { clearTimeout(start); controller.abort() }
+  }, [fetchAssets])
 
   async function handleCreate() {
     if (!formName || !formValue) return
+    setSaveError('')
     setSaving(true)
-    await fetch('/api/assets', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: formName,
-        type: formType,
-        institution: formInstitution || undefined,
-        value: Math.round(parseFloat(formValue)),
-        note: formNote || undefined,
-      }),
-    })
-    await fetchAssets()
-    setSaving(false)
-    setShowAddModal(false)
-    setFormName(''); setFormType('bank'); setFormInstitution(''); setFormValue(''); setFormNote('')
+    try {
+      const response = await fetch('/api/assets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: formName,
+          type: formType,
+          institution: formInstitution || undefined,
+          value: Math.round(parseFloat(formValue)),
+          note: formNote || undefined,
+        }),
+      })
+      if (!response.ok) throw new Error('Perubahan ditolak')
+      await fetchAssets()
+      setShowAddModal(false)
+      setFormName(''); setFormType('bank'); setFormInstitution(''); setFormValue(''); setFormNote('')
+    } catch {
+      setSaveError('Perubahan gagal disimpan. Periksa isian lalu coba lagi.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   async function handleUpdate() {
     if (!updateAsset || !updateValue) return
+    setSaveError('')
     setUpdating(true)
-    await fetch('/api/assets', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        id: updateAsset.id,
-        value: Math.round(parseFloat(updateValue)),
-        log_note: updateNote || undefined,
-      }),
-    })
-    await fetchAssets()
-    setUpdating(false)
-    setUpdateAsset(null)
-    setUpdateValue(''); setUpdateNote('')
+    try {
+      const response = await fetch('/api/assets', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: updateAsset.id,
+          value: Math.round(parseFloat(updateValue)),
+          log_note: updateNote || undefined,
+        }),
+      })
+      if (!response.ok) throw new Error('Perubahan ditolak')
+      await fetchAssets()
+      setUpdateAsset(null)
+      setUpdateValue(''); setUpdateNote('')
+    } catch {
+      setSaveError('Perubahan gagal disimpan. Periksa isian lalu coba lagi.')
+    } finally {
+      setUpdating(false)
+    }
   }
 
   async function handleShowLogs(asset: Asset) {
@@ -152,57 +178,23 @@ export default function AssetsPage() {
   const netWorth = totalAssets - totalDebts
 
   return (
-    <PageTransition>
-      <TopBar title="Aset" />
+    <WorkspacePage title="Aset" action={<button type="button" className="finara-button" onClick={() => { setSaveError(''); setShowAddModal(true) }}><Plus size={17} />Tambah aset</button>}>
 
-      {/* Desktop page header */}
-      <div className="hidden lg:flex items-center justify-between px-6 py-5" style={{ borderBottom: '1px solid var(--border-light)' }}>
-        <h1 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>Aset</h1>
-        <motion.button
-          whileTap={{ scale: 0.9 }}
-          onClick={() => setShowAddModal(true)}
-          className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium text-white"
-          style={{ background: 'var(--accent)' }}
-        >
-          <Plus size={15} />
-          Tambah Aset
-        </motion.button>
-      </div>
-
-      <div className="px-4 pt-3 pb-6 lg:max-w-3xl lg:mx-auto lg:px-6">
-        {/* Hero net worth */}
-        <motion.div
-          initial={{ y: 16, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          transition={{ type: 'spring', stiffness: 300, damping: 22 }}
-          className="rounded-2xl p-5 mb-5"
-          style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}
-        >
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <p className="text-xs font-medium mb-1" style={{ color: 'var(--text-muted)' }}>Total Aset</p>
-              <p className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>
-                <AnimatedNumber value={totalAssets} currency />
-              </p>
-              <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-                {assets.length} aset
-              </p>
-            </div>
-            <div>
-              <p className="text-xs font-medium mb-1" style={{ color: 'var(--text-muted)' }}>Net Worth</p>
-              <p className="text-xl font-bold" style={{ color: netWorth >= 0 ? 'var(--success)' : 'var(--danger)' }}>
-                <AnimatedNumber value={netWorth} currency />
-              </p>
-              {totalDebts > 0 && (
-                <p className="text-xs mt-1" style={{ color: 'var(--danger)' }}>
-                  &minus; {formatCompactIDR(totalDebts)} hutang
-                </p>
-              )}
-            </div>
+      <div className="min-w-0">
+        <section className="workspace-summary asset-summary" aria-label="Ringkasan aset">
+          <div>
+            <h2 className="workspace-subtitle">Kekayaan bersih</h2>
+            <p className="workspace-hero-value" style={{ color: netWorth < 0 ? 'var(--danger)' : undefined }}>
+              {loading || loadError ? '—' : formatIDR(netWorth)}
+            </p>
           </div>
-        </motion.div>
+          <dl>
+            <div><dt>Total aset</dt><dd>{loading || loadError ? '\u2014' : formatIDR(totalAssets)}</dd></div>
+            <div><dt>Hutang aktif</dt><dd>{loading || loadError ? '\u2014' : formatIDR(totalDebts)}</dd></div>
+          </dl>
+        </section>
 
-        {loading ? (
+        {loadError ? <WorkspaceError onRetry={() => { setLoading(true); setLoadError(false); void fetchAssets() }} /> : loading ? (
           <div className="space-y-3">
             {[1, 2, 3].map((i) => <SkeletonLoader key={i} variant="card" />)}
           </div>
@@ -210,7 +202,7 @@ export default function AssetsPage() {
           <EmptyState
             title="Belum ada aset"
             description="Catat aset kamu — rekening, investasi, properti, dan lainnya"
-            icon="🏦"
+            concept="assets"
           />
         ) : (
           <div className="space-y-5">
@@ -227,18 +219,17 @@ export default function AssetsPage() {
                       {meta.label}
                     </p>
                   </div>
-                  <motion.div variants={containerVariants} initial="initial" animate="animate" className="space-y-2">
+                  <motion.div variants={containerVariants} initial={false} animate="animate" className="workspace-ledger">
                     {group.map((asset) => (
                       <motion.div
                         key={asset.id}
                         variants={itemVariants}
-                        className="rounded-xl overflow-hidden"
-                        style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)' }}
+                        className="min-w-0"
                       >
                         <div className="flex items-stretch">
-                          <div className="w-1 flex-shrink-0 rounded-l-xl" style={{ background: meta.accent }} />
-                          <div className="flex-1 p-3 pl-4">
-                            <div className="flex items-center gap-3">
+
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-3 min-w-0">
                               <div
                                 className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
                                 style={{ background: meta.iconBg }}
@@ -255,14 +246,15 @@ export default function AssetsPage() {
                                   </p>
                                 )}
                               </div>
-                              <div className="text-right flex-shrink-0">
-                                <p className="text-sm font-bold" style={{ color: meta.accent }}>
+                              <div className="text-right max-w-[48%] break-words">
+                                <p className="text-base font-semibold">
                                   {formatIDR(asset.value)}
                                 </p>
                                 <div className="flex items-center justify-end gap-1.5 mt-1">
                                   <motion.button
                                     whileTap={{ scale: 0.9 }}
                                     onClick={() => handleShowLogs(asset)}
+                                    aria-label={`Riwayat nilai ${asset.name}`}
                                     className="p-1 rounded-lg"
                                     style={{ background: 'var(--bg-surface)' }}
                                   >
@@ -291,148 +283,128 @@ export default function AssetsPage() {
         )}
       </div>
 
-      <MobileFAB onClick={() => setShowAddModal(true)} label="Tambah Aset" />
 
       {/* Modals */}
       <AnimatePresence>
         {/* Add Asset Modal */}
         {showAddModal && (
-          <>
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              className="fixed inset-0 z-40" style={{ background: 'rgba(0,0,0,0.6)' }}
-              onClick={() => setShowAddModal(false)} />
-            <motion.div initial={{ opacity: 0, y: 50 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 50 }}
-              transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-              className="fixed bottom-20 left-4 right-4 z-50 rounded-2xl p-5 max-h-[85dvh] overflow-y-auto lg:bottom-8 lg:left-auto lg:right-8 lg:w-96"
-              style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom, 0px))' }}>
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>Tambah Aset</h3>
-                <button onClick={() => setShowAddModal(false)} style={{ color: 'var(--text-muted)' }}><X size={18} /></button>
-              </div>
-              <div className="space-y-3">
-                <input type="text" value={formName} onChange={(e) => setFormName(e.target.value)}
-                  placeholder="Nama aset (misal: BCA Tahapan)"
-                  className="w-full px-4 py-3 rounded-xl text-sm outline-none"
-                  style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
-                <select value={formType} onChange={(e) => setFormType(e.target.value as AssetType)}
-                  className="w-full px-4 py-3 rounded-xl text-sm outline-none"
-                  style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }}>
-                  {ASSET_TYPE_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
-                  ))}
-                </select>
-                <input type="text" value={formInstitution} onChange={(e) => setFormInstitution(e.target.value)}
-                  placeholder="Institusi/platform (opsional)"
-                  className="w-full px-4 py-3 rounded-xl text-sm outline-none"
-                  style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
-                <input type="number" value={formValue} onChange={(e) => setFormValue(e.target.value)}
-                  placeholder="Nilai (Rp)"
-                  className="w-full px-4 py-3 rounded-xl text-sm outline-none"
-                  style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
-                <input type="text" value={formNote} onChange={(e) => setFormNote(e.target.value)}
-                  placeholder="Catatan (opsional)"
-                  className="w-full px-4 py-3 rounded-xl text-sm outline-none"
-                  style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
-                <motion.button whileTap={{ scale: 0.97 }} onClick={handleCreate}
-                  disabled={saving || !formName || !formValue}
-                  className="w-full py-3 rounded-xl text-sm font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-60"
-                  style={{ background: 'var(--accent)' }}>
-                  {saving ? <Loader2 size={15} className="animate-spin" /> : null}
-                  Simpan Aset
-                </motion.button>
-              </div>
-            </motion.div>
-          </>
+          <WorkspaceDialog label="Tambah Aset" error={saveError} onClose={() => { setSaveError(''); setShowAddModal(false) }}>
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>Tambah Aset</h3>
+            <button type="button" aria-label="Tutup" onClick={() => setShowAddModal(false)} style={{ color: 'var(--text-muted)' }}><X size={18} /></button>
+          </div>
+          <div className="space-y-3">
+            <label className="workspace-label" htmlFor="assets-form-name">Nama aset</label>
+            <input id="assets-form-name" type="text" value={formName} onChange={(e) => setFormName(e.target.value)}
+              placeholder="Nama aset (misal: BCA Tahapan)"
+              className="w-full px-4 py-3 rounded-xl text-sm outline-none"
+              style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
+            <label className="workspace-label" htmlFor="assets-form-type">Jenis aset</label>
+            <select id="assets-form-type" value={formType} onChange={(e) => setFormType(e.target.value as AssetType)}
+              className="w-full px-4 py-3 rounded-xl text-sm outline-none"
+              style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }}>
+              {ASSET_TYPE_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </select>
+            <label className="workspace-label" htmlFor="assets-form-institution">Institusi (opsional)</label>
+            <input id="assets-form-institution" type="text" value={formInstitution} onChange={(e) => setFormInstitution(e.target.value)}
+              placeholder="Institusi/platform (opsional)"
+              className="w-full px-4 py-3 rounded-xl text-sm outline-none"
+              style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
+            <label className="workspace-label" htmlFor="assets-form-value">Nilai (Rp)</label>
+            <input id="assets-form-value" inputMode="numeric" type="number" value={formValue} onChange={(e) => setFormValue(e.target.value)}
+              placeholder="Nilai (Rp)"
+              className="w-full px-4 py-3 rounded-xl text-sm outline-none"
+              style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
+            <label className="workspace-label" htmlFor="assets-form-note">Catatan (opsional)</label>
+            <input id="assets-form-note" type="text" value={formNote} onChange={(e) => setFormNote(e.target.value)}
+              placeholder="Catatan (opsional)"
+              className="w-full px-4 py-3 rounded-xl text-sm outline-none"
+              style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
+            <motion.button whileTap={{ scale: 0.97 }} onClick={handleCreate}
+              disabled={saving || !formName || !formValue}
+              className="finara-button">
+              {saving ? <Loader2 size={15} className="animate-spin" /> : null}
+              Simpan Aset
+            </motion.button>
+          </div>
+        </WorkspaceDialog>
         )}
 
         {/* Update Value Modal */}
         {updateAsset && (
-          <>
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              className="fixed inset-0 z-40" style={{ background: 'rgba(0,0,0,0.6)' }}
-              onClick={() => setUpdateAsset(null)} />
-            <motion.div initial={{ opacity: 0, y: 50 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 50 }}
-              transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-              className="fixed bottom-20 left-4 right-4 z-50 rounded-2xl p-5 max-h-[85dvh] overflow-y-auto lg:bottom-8 lg:left-auto lg:right-8 lg:w-96"
-              style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom, 0px))' }}>
-              <div className="flex items-center justify-between mb-1">
-                <h3 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>Update Nilai</h3>
-                <button onClick={() => setUpdateAsset(null)} style={{ color: 'var(--text-muted)' }}><X size={18} /></button>
-              </div>
-              <p className="text-xs mb-4" style={{ color: 'var(--text-muted)' }}>{updateAsset.name}</p>
-              <div className="space-y-3">
-                <input type="number" value={updateValue} onChange={(e) => setUpdateValue(e.target.value)}
-                  placeholder="Nilai baru (Rp)"
-                  className="w-full px-4 py-3 rounded-xl text-sm outline-none"
-                  style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
-                <input type="text" value={updateNote} onChange={(e) => setUpdateNote(e.target.value)}
-                  placeholder="Alasan update (opsional)"
-                  className="w-full px-4 py-3 rounded-xl text-sm outline-none"
-                  style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
-                <motion.button whileTap={{ scale: 0.97 }} onClick={handleUpdate}
-                  disabled={updating || !updateValue}
-                  className="w-full py-3 rounded-xl text-sm font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-60"
-                  style={{ background: 'var(--accent)' }}>
-                  {updating ? <Loader2 size={15} className="animate-spin" /> : null}
-                  Simpan Perubahan
-                </motion.button>
-              </div>
-            </motion.div>
-          </>
+          <WorkspaceDialog label="Ubah nilai" error={saveError} onClose={() => { setSaveError(''); setUpdateAsset(null) }}>
+          <div className="flex items-center justify-between mb-1">
+            <h3 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>Ubah nilai</h3>
+            <button type="button" aria-label="Tutup" onClick={() => setUpdateAsset(null)} style={{ color: 'var(--text-muted)' }}><X size={18} /></button>
+          </div>
+          <p className="text-xs mb-4" style={{ color: 'var(--text-muted)' }}>{updateAsset.name}</p>
+          <div className="space-y-3">
+            <label className="workspace-label" htmlFor="assets-update-value">Nilai baru (Rp)</label>
+            <input id="assets-update-value" inputMode="numeric" type="number" value={updateValue} onChange={(e) => setUpdateValue(e.target.value)}
+              placeholder="Nilai baru (Rp)"
+              className="w-full px-4 py-3 rounded-xl text-sm outline-none"
+              style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
+            <label className="workspace-label" htmlFor="assets-update-note">Alasan perubahan (opsional)</label>
+            <input id="assets-update-note" type="text" value={updateNote} onChange={(e) => setUpdateNote(e.target.value)}
+              placeholder="Alasan update (opsional)"
+              className="w-full px-4 py-3 rounded-xl text-sm outline-none"
+              style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border)' }} />
+            <motion.button whileTap={{ scale: 0.97 }} onClick={handleUpdate}
+              disabled={updating || !updateValue}
+              className="finara-button">
+              {updating ? <Loader2 size={15} className="animate-spin" /> : null}
+              Simpan Perubahan
+            </motion.button>
+          </div>
+        </WorkspaceDialog>
         )}
 
         {/* Value Log Bottom Sheet */}
         {logAsset && (
-          <>
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              className="fixed inset-0 z-40" style={{ background: 'rgba(0,0,0,0.6)' }}
-              onClick={() => setLogAsset(null)} />
-            <motion.div initial={{ opacity: 0, y: 60 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 60 }}
-              transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-              className="fixed bottom-0 left-0 right-0 z-50 rounded-t-2xl p-5 max-h-[70vh] overflow-y-auto lg:bottom-8 lg:left-auto lg:right-8 lg:w-96 lg:rounded-2xl"
-              style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h3 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>Histori Nilai</h3>
-                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{logAsset.name}</p>
+          <WorkspaceDialog label="Histori Nilai" onClose={() => setLogAsset(null)}>
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>Riwayat nilai</h3>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{logAsset.name}</p>
+            </div>
+            <button type="button" aria-label="Tutup" onClick={() => setLogAsset(null)} style={{ color: 'var(--text-muted)' }}><X size={18} /></button>
+          </div>
+          {logsLoading ? (
+            <div className="space-y-2">
+              {[1, 2].map((i) => <SkeletonLoader key={i} variant="card" />)}
+            </div>
+          ) : logs.length === 0 ? (
+            <p className="text-sm text-center py-6" style={{ color: 'var(--text-muted)' }}>
+              Belum ada histori perubahan nilai
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {logs.map((log) => (
+                <div key={log.id} className="p-3 rounded-xl" style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border-light)' }}>
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="text-xs font-semibold" style={{ color: 'var(--danger)' }}>
+                      {formatIDR(log.old_value)}
+                    </span>
+                    <ArrowRight size={10} style={{ color: 'var(--text-muted)' }} />
+                    <span className="text-xs font-semibold" style={{ color: 'var(--success)' }}>
+                      {formatIDR(log.new_value)}
+                    </span>
+                  </div>
+                  {log.note && (
+                    <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{log.note}</p>
+                  )}
+                  <p className="text-[10px] mt-1" style={{ color: 'var(--text-muted)' }}>
+                    {formatDate(log.created_at)}
+                  </p>
                 </div>
-                <button onClick={() => setLogAsset(null)} style={{ color: 'var(--text-muted)' }}><X size={18} /></button>
-              </div>
-              {logsLoading ? (
-                <div className="space-y-2">
-                  {[1, 2].map((i) => <SkeletonLoader key={i} variant="card" />)}
-                </div>
-              ) : logs.length === 0 ? (
-                <p className="text-sm text-center py-6" style={{ color: 'var(--text-muted)' }}>
-                  Belum ada histori perubahan nilai
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {logs.map((log) => (
-                    <div key={log.id} className="p-3 rounded-xl" style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border-light)' }}>
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className="text-xs font-semibold" style={{ color: 'var(--danger)' }}>
-                          {formatIDR(log.old_value)}
-                        </span>
-                        <ArrowRight size={10} style={{ color: 'var(--text-muted)' }} />
-                        <span className="text-xs font-semibold" style={{ color: 'var(--success)' }}>
-                          {formatIDR(log.new_value)}
-                        </span>
-                      </div>
-                      {log.note && (
-                        <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{log.note}</p>
-                      )}
-                      <p className="text-[10px] mt-1" style={{ color: 'var(--text-muted)' }}>
-                        {formatDate(log.created_at)}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </motion.div>
-          </>
+              ))}
+            </div>
+          )}
+        </WorkspaceDialog>
         )}
       </AnimatePresence>
-    </PageTransition>
+    </WorkspacePage>
   )
 }
