@@ -26,7 +26,7 @@ export default function ChatWelcome({ onHint, disabled }: { onHint: (h: string) 
   return (
     <section className="chat-welcome chat-width" aria-labelledby="chat-welcome-title">
       <div className="chat-welcome-perch"><MascotOrb state="wave" size={86} /></div>
-      <h2 id="chat-welcome-title">Halo, aku Finara<span>.</span></h2>
+      <h2 id="chat-welcome-title">Halo, aku Ino<span>.</span></h2>
       <p>Mau catat transaksi atau cek pengeluaran?</p>
       <div className="chat-hints">{hints.slice(0, 3).map(renderHint)}</div>
       <details className="chat-more-hints">

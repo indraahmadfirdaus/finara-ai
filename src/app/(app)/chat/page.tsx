@@ -275,7 +275,7 @@ export default function ChatPage() {
         <header className="chat-header">
           <div className="chat-header-title">
             {messages.length > 0 && <MascotOrb state={loading ? 'thinking' : reaction} size={37} />}
-            <h1>Obrolan</h1>
+            <h1>Obrolan dengan Ino</h1>
           </div>
           <div className="chat-header-actions">
             <Link href="/support" className="icon-button chat-mobile-support" aria-label="Dukung pengembang" title="Dukung pengembang"><Coffee size={18} /></Link>
