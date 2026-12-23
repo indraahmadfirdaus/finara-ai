@@ -3,11 +3,10 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { Moon, LogOut, ArrowUpRight, Info, Coffee } from 'lucide-react'
+import { LogOut, ArrowUpRight, Info, Coffee } from 'lucide-react'
 import WorkspacePage from '@/components/layout/WorkspacePage'
 import { createClient } from '@/lib/supabase/client'
 import { formatIDR } from '@/lib/utils/currency'
-import { useTheme } from '@/lib/theme'
 
 interface Stats {
   income: number
@@ -16,7 +15,6 @@ interface Stats {
 
 export default function ProfilePage() {
   const router = useRouter()
-  const { theme, toggle } = useTheme()
   const [email, setEmail] = useState('')
   const [fullName, setFullName] = useState('')
   const [avatarUrl, setAvatarUrl] = useState('')
@@ -77,11 +75,6 @@ export default function ProfilePage() {
         <section className="workspace-section">
           <h2>Pengaturan</h2>
           <ul className="workspace-ledger profile-settings mt-3">
-            <li>
-              <button type="button" aria-pressed={theme === 'dark'} onClick={toggle}>
-                <Moon size={18} aria-hidden="true" /><span>Mode gelap</span><span className="profile-switch" aria-hidden="true" />
-              </button>
-            </li>
             <li><Link href="/about"><Info size={18} aria-hidden="true" /><span>Tentang Finara</span><ArrowUpRight size={17} aria-hidden="true" /></Link></li>
             <li><Link href="/support"><Coffee size={18} aria-hidden="true" /><span>Dukung Dev</span><ArrowUpRight size={17} aria-hidden="true" /></Link></li>
             <li><button className="profile-logout" type="button" onClick={handleLogout}><LogOut size={18} aria-hidden="true" /><span>Keluar</span></button></li>

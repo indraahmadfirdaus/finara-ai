@@ -187,10 +187,6 @@ body:has(.workspace-dialog[open]) { overflow: hidden; }
 .profile-settings :is(a, button):hover { background: var(--bg-elevated); }
 .profile-settings :is(a, button) > span:first-of-type { flex: 1; }
 .profile-logout { color: var(--danger); }
-.profile-switch { display: flex; align-items: center; width: 34px; height: 19px; border: 1px solid var(--border-strong); border-radius: 12px; padding: 2px; background: var(--bg-elevated); }
-.profile-switch::before { content: ''; width: 13px; height: 13px; border-radius: 50%; background: var(--border-strong); }
-.profile-settings [aria-pressed="true"] .profile-switch { justify-content: flex-end; border-color: var(--accent-light); }
-.profile-settings [aria-pressed="true"] .profile-switch::before { background: var(--accent-light); }
 .workspace-form { max-width: 450px; display: grid; gap: 8px; justify-items: start; }
 .workspace-form label { font-weight: 640; margin-top: 8px; }
 .workspace-form :is(input, select, textarea) { width: 100%; padding: 10px 11px; background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: 6px; min-height: 44px; }

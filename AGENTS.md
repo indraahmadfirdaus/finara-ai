@@ -50,11 +50,10 @@ APIs within these packages may differ from training data. Check actual types bef
 - All tool execution is server-side — client only sees text + card blocks
 
 ### Theming
-- CSS custom properties on `[data-theme="dark"]` and `[data-theme="light"]` on `<html>` — NOT on `:root`
-- Combining `:root` with `[data-theme="dark"]` in one block causes dark values to always win (Tailwind v4 specificity bug)
-- `ThemeProvider` in `src/lib/theme.tsx` — reads localStorage on mount, sets `data-theme` attribute
-- Default SSR: `data-theme="dark"` on `<html>` in `src/app/layout.tsx` with `suppressHydrationWarning`
-- Always use `var(--bg-base)`, `var(--text-primary)` etc. — never hardcode hex like `#0D0D14`
+- The UI uses the light theme only. Keep `data-theme="light"` on the root HTML element.
+- Use CSS custom properties such as `var(--bg-base)` and `var(--text-primary)` for colors.
+
+---
 
 ### Chat session isolation
 - `chat_history` table has a `session_id uuid` column (added via migration)

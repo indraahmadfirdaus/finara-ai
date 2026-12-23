@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from 'next'
 import { Geist } from 'next/font/google'
-import { ThemeProvider } from '@/lib/theme'
+import { MotionProvider } from '@/components/layout/MotionProvider'
 import './globals.css'
 
 const geist = Geist({
@@ -41,12 +41,9 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="id" className={`${geist.variable} h-full`} data-theme="light" suppressHydrationWarning>
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: "try { if (localStorage.getItem('finara-theme') === 'dark') document.documentElement.dataset.theme = 'dark' } catch {}" }} />
-      </head>
+    <html lang="id" className={`${geist.variable} h-full`} data-theme="light">
       <body className="min-h-full antialiased">
-        <ThemeProvider>{children}</ThemeProvider>
+        <MotionProvider>{children}</MotionProvider>
       </body>
     </html>
   )

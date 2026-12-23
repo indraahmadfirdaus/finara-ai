@@ -31,36 +31,6 @@
   --art-cream: #fff1d5;
 }
 
-[data-theme="dark"] {
-  color-scheme: dark;
-  --bg-base: #19191d;
-  --bg-surface: #212126;
-  --bg-elevated: #2b2b32;
-  --accent: #a39aff;
-  --accent-light: #bcb5ff;
-  --accent-dim: #33304f;
-  --success: #71c6a1;
-  --warning: #f0bb71;
-  --danger: #ffa29e;
-  --text-primary: #f4f3f6;
-  --text-secondary: #c3c0ca;
-  --text-muted: #a5a1b0;
-  --border: #393840;
-  --border-light: #35343c;
-  --border-strong: #7e788c;
-  --button-bg: #beb6ff;
-  --button-text: #20184e;
-  --button-hover: #d2ccff;
-  --art-paper: #2e2a42;
-  --art-edge: #686085;
-  --art-line: #736b92;
-  --art-ink: #211a3b;
-  --art-cover: #a199ec;
-  --art-indigo: #6255b3;
-  --art-gold: #f0c471;
-  --art-cream: #fff1d5;
-}
-
 html[data-theme] {
   --bubble-user-from: var(--art-indigo);
   --bubble-user-to: var(--art-indigo);

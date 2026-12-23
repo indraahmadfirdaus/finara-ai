@@ -4,7 +4,6 @@ import LandingCapabilities from '@/components/landing/LandingCapabilities'
 import HeroArtwork from '@/components/landing/HeroArtwork'
 import LandingDemo from '@/components/landing/LandingDemo'
 import LandingPerches, { LandingPerch } from '@/components/landing/LandingPerches'
-import { ThemeButton } from '@/components/landing/LandingControls'
 import styles from '@/components/landing/landing.module.css'
 
 export default function LandingPage() {
@@ -15,7 +14,6 @@ export default function LandingPage() {
         <nav aria-label="Navigasi utama">
           <a href="#fitur" className={styles.navFeature}>Fitur</a>
           <Link href="/support" className={styles.navFeature}>Dukungan</Link>
-          <ThemeButton />
           <Link href="/login" className="finara-button compact">Masuk <ArrowUpRight size={16} /></Link>
         </nav>
       </header>

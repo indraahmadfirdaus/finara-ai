@@ -4,13 +4,12 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import {
-  ChevronDown, Coffee, LayoutDashboard, List, LogOut, MessageCircle, Moon,
-  PanelLeftClose, PanelLeftOpen, Sun, User,
+  ChevronDown, Coffee, LayoutDashboard, List, LogOut, MessageCircle,
+  PanelLeftClose, PanelLeftOpen, User,
 } from 'lucide-react'
 import MascotOrb from '@/components/landing/MascotOrb'
 import { listLinks } from './navigation'
 import { useSideNav } from '@/lib/sidenavContext'
-import { useTheme } from '@/lib/theme'
 import { createClient } from '@/lib/supabase/client'
 
 const mainLinks = [
@@ -25,7 +24,6 @@ const otherLinks = [
 export default function SideNav() {
   const pathname = usePathname()
   const router = useRouter()
-  const { theme, toggle } = useTheme()
   const { collapsed, toggle: toggleCollapsed } = useSideNav()
   const inList = listLinks.some(link => pathname === link.href)
   const [listOpen, setListOpen] = useState(inList)
@@ -47,7 +45,6 @@ export default function SideNav() {
   }
 
   const toggleLabel = collapsed ? 'Bentangkan navigasi' : 'Ciutkan navigasi'
-  const themeLabel = theme === 'dark' ? 'Mode terang' : 'Mode gelap'
   return (
     <aside className="side-nav" data-collapsed={collapsed}>
       <div className="side-nav-brand">
@@ -73,10 +70,6 @@ export default function SideNav() {
       </nav>
 
       <div className="side-nav-footer">
-        <button type="button" className="side-nav-item" onClick={toggle} aria-label={themeLabel} title={collapsed ? themeLabel : undefined}>
-          {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-          {!collapsed && <span>{themeLabel}</span>}
-        </button>
         <button type="button" className="side-nav-item side-nav-logout" onClick={handleLogout} aria-label="Keluar" title={collapsed ? 'Keluar' : undefined}>
           <LogOut size={18} />
           {!collapsed && <span>Keluar</span>}
