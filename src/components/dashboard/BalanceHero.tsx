@@ -8,7 +8,7 @@ export default function BalanceHero({ income, expense, balance }: { income: numb
       <div className="dash-net">
         <h2 id="cash-flow">Arus kas bersih</h2>
         <p className="dash-net-amount" style={{ color: balance < 0 ? 'var(--danger)' : undefined }}>{formatIDR(balance)}</p>
-        <p className="dash-description">Pemasukan dikurangi pengeluaran bulan ini.</p>
+        <p className="dash-description">Perubahan kas bulan ini di luar transfer antar rekening.</p>
         <Link href="/transactions" className="finara-text-link">Lihat transaksi <ArrowUpRight size={16} /></Link>
       </div>
       <dl className="dash-totals">

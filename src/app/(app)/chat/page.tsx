@@ -10,10 +10,24 @@ import ChatWelcome from '@/components/chat/ChatWelcome'
 import HistoryDrawer from '@/components/chat/HistoryDrawer'
 import { parseContent } from '@/components/chat/StreamingText'
 import MascotOrb, { type MascotState } from '@/components/landing/MascotOrb'
+import { readChatEvents } from '@/lib/chat/sse'
 import { createClient } from '@/lib/supabase/client'
 import '@/components/chat/chat.css'
 
 const SESSION_KEY = 'finara_chat_session_id'
+const RETRY_KEY = 'finara_chat_retry'
+
+function retryId(sessionId: string, content: string): string {
+  try {
+    const previous = JSON.parse(sessionStorage.getItem(RETRY_KEY) ?? 'null')
+    if (previous?.sessionId === sessionId && previous?.content === content) return previous.id
+    const id = crypto.randomUUID()
+    sessionStorage.setItem(RETRY_KEY, JSON.stringify({ sessionId, content, id }))
+    return id
+  } catch {
+    return crypto.randomUUID()
+  }
+}
 
 function responseMood(content: string): MascotState {
   let mood: MascotState = 'idle'
@@ -145,12 +159,13 @@ export default function ChatPage() {
         .select('id, role, content, created_at')
         .eq('session_id', existing)
         .in('role', ['user', 'assistant'])
-        .order('created_at', { ascending: true })
+        .is('deleted_at', null)
+        .order('created_at', { ascending: false })
         .limit(200)
         .then(({ data }) => {
-          if (active && data && data.length > 0) {
-            setMessages(
-              data.map((r) => ({
+          if (active && sessionStorage.getItem(SESSION_KEY) === id && data && data.length > 0) {
+            setMessages(previous => previous.length ? previous :
+              data.reverse().map((r) => ({
                 id: r.id as string,
                 role: r.role as 'user' | 'assistant',
                 content: r.content as string,
@@ -170,71 +185,72 @@ export default function ChatPage() {
     const msg = (text ?? input).trim()
     if (!msg || !sessionId || abortRef.current) return
 
-    const userMsg: Message = { id: Date.now().toString(), role: 'user', content: msg, displayContent: displayText }
-    const typingMsg: Message = { id: Date.now().toString() + '-typing', role: 'assistant', content: '', isTyping: true }
+    const requestId = retryId(sessionId, msg)
+    const userMsg: Message = { id: requestId, role: 'user', content: msg, displayContent: displayText }
+    const typingMsg: Message = { id: requestId + '-assistant', role: 'assistant', content: '', isTyping: true }
 
     autoScrollRef.current = true
     setShowJump(false)
     setReaction('idle')
-    setMessages((prev) => [...prev, userMsg, typingMsg])
+    setMessages((prev) => [...prev.filter(m => m.id !== userMsg.id && m.id !== typingMsg.id), userMsg, typingMsg])
     setInput('')
     setLoading(true)
 
     const controller = new AbortController()
     abortRef.current = controller
 
+    let assistantContent = ''
+    let completed = false
+    let retryHistory = false
+    let navigate: string | undefined
+    const assistantId = typingMsg.id
+    const showContent = (streaming: boolean) => setMessages(prev => prev.map(m => m.id === assistantId
+      ? { ...m, content: assistantContent, isTyping: false, isStreaming: streaming }
+      : m))
+
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: [{ role: 'user', content: msg }], session_id: sessionId }),
+        body: JSON.stringify({ messages: [{ role: 'user', content: msg }], session_id: sessionId, request_id: requestId }),
         signal: controller.signal,
       })
       if (!res.ok) throw new Error('API error')
 
-      const reader = res.body?.getReader()
-      if (!reader) throw new Error('No stream')
+      if (!res.body) throw new Error('Jawaban belum dapat dimuat.')
 
-      const decoder = new TextDecoder()
-      let assistantContent = ''
-      const assistantId = typingMsg.id
-
-      setMessages((prev) => prev.map((m) => m.isTyping ? { ...m, id: assistantId, isTyping: false, isStreaming: true } : m))
-
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        for (const line of decoder.decode(value).split('\n')) {
-          if (!line.startsWith('data: ')) continue
-          try {
-            const event = JSON.parse(line.slice(6))
-            if (event.type === 'text') {
-              assistantContent += event.content
-              setMessages((prev) => prev.map((m) => m.id === assistantId ? { ...m, content: assistantContent, isStreaming: true } : m))
-            } else if (event.type === 'navigate') {
-              router.push(event.page)
-            } else if (event.type === 'done') {
-              setReaction(responseMood(assistantContent))
-              if (event.session_id) setSessionId(event.session_id)
-              setMessages((prev) => prev.map((m) => m.id === assistantId ? { ...m, isStreaming: false } : m))
-            }
-          } catch { /* skip */ }
+      for await (const event of readChatEvents(res.body)) {
+        switch (event.type) {
+          case 'text':
+            assistantContent += event.content
+            showContent(true)
+            break
+          case 'warning':
+            retryHistory = true
+            assistantContent += '\n\n' + event.message
+            showContent(true)
+            break
+          case 'error': throw new Error(event.message)
+          case 'navigate': navigate = event.page; break
+          case 'data_changed': router.refresh(); break
+          case 'done':
+            completed = true
+            setReaction(responseMood(assistantContent))
+            showContent(false)
+            break
         }
       }
+      if (!completed) throw new Error('Koneksi terputus. Kirim ulang pesan yang sama untuk memeriksa hasilnya.')
+      if (!retryHistory) sessionStorage.removeItem(RETRY_KEY)
+      if (navigate) router.push(navigate)
     } catch (err: unknown) {
-      if (err instanceof Error && err.name === 'AbortError') {
-        // User cancelled — stop gracefully without showing an error
-        setMessages((prev) => prev.map((m) => m.isTyping ? { ...m, isTyping: false, content: '' } : m.isStreaming ? { ...m, isStreaming: false } : m))
-      } else {
-        setReaction('error')
-        setMessages((prev) =>
-          prev.filter((m) => !m.isTyping).concat({
-            id: Date.now().toString(),
-            role: 'assistant',
-            content: 'Jawaban gagal dimuat. Coba kirim ulang.',
-          })
-        )
-      }
+      const stopped = err instanceof Error && err.name === 'AbortError'
+      if (!stopped) setReaction('error')
+      const fallback = 'Hasil belum dapat diverifikasi. Kirim ulang pesan yang sama untuk memeriksa hasilnya.'
+      const message = stopped ? 'Jawaban dihentikan. Kirim ulang pesan yang sama untuk memeriksa hasilnya.'
+        : err instanceof Error && err.message !== 'API error' ? err.message : fallback
+      assistantContent += (assistantContent ? '\n\n' : '') + message
+      showContent(false)
     } finally {
       abortRef.current = null
       setLoading(false)
@@ -300,7 +316,7 @@ export default function ChatPage() {
           onSubmit={sendMessage}
           onStop={handleStop}
           onScan={(ocrText, _imageUrl, fileName) => {
-            const prompt = '[scan:' + fileName + ']\nIni hasil scan struk/invoice:\n\n' + ocrText + '\n\nTolong parse dan catat transaksinya.'
+            const prompt = '[scan:' + fileName.replace(/[\]\r\n]/g, '') + ']\nIni hasil scan struk/invoice:\n\n' + ocrText + '\n\nTolong periksa totalnya.'
             sendMessage(prompt)
           }}
           loading={loading}

@@ -1,75 +1,55 @@
 const LOCALE = 'id-ID'
+const WIB = 'Asia/Jakarta'
+const DAY_MS = 86_400_000
 
 export function formatDate(date: string | Date): string {
   const d = typeof date === 'string' ? new Date(date) : date
-  return d.toLocaleDateString(LOCALE, { day: 'numeric', month: 'long', year: 'numeric' })
+  return d.toLocaleDateString(LOCALE, { timeZone: WIB, day: 'numeric', month: 'long', year: 'numeric' })
 }
 
 export function formatDateShort(date: string | Date): string {
   const d = typeof date === 'string' ? new Date(date) : date
-  return d.toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' })
+  return d.toLocaleDateString(LOCALE, { timeZone: WIB, day: 'numeric', month: 'short' })
+}
+
+export function shiftDateKey(key: string, days: number): string {
+  return new Date(Date.parse(key) + days * DAY_MS).toISOString().slice(0, 10)
 }
 
 export function formatRelative(date: string | Date): string {
-  const d = typeof date === 'string' ? new Date(date) : date
-  const now = new Date()
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const yesterday = new Date(today)
-  yesterday.setDate(yesterday.getDate() - 1)
-  const target = new Date(d.getFullYear(), d.getMonth(), d.getDate())
-
-  if (target.getTime() === today.getTime()) return 'Hari ini'
-  if (target.getTime() === yesterday.getTime()) return 'Kemarin'
-
-  const diffDays = Math.floor((today.getTime() - target.getTime()) / (1000 * 60 * 60 * 24))
-  if (diffDays < 7) return `${diffDays} hari lalu`
-
-  return formatDateShort(d)
+  const target = getTodayKey(typeof date === 'string' ? new Date(date) : date)
+  const diffDays = (Date.parse(getTodayKey()) - Date.parse(target)) / DAY_MS
+  if (diffDays === 0) return 'Hari ini'
+  if (diffDays === 1) return 'Kemarin'
+  if (diffDays > 1 && diffDays < 7) return `${diffDays} hari lalu`
+  return formatDateShort(date)
 }
 
-export function getMonthKey(date?: Date): string {
-  const d = date ?? new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+export function getMonthKey(date = new Date()): string {
+  return getTodayKey(date).slice(0, 7)
 }
 
 export function getMonthLabel(monthKey: string): string {
-  const [year, month] = monthKey.split('-')
-  const d = new Date(parseInt(year), parseInt(month) - 1, 1)
-  return d.toLocaleDateString(LOCALE, { month: 'long', year: 'numeric' })
+  return new Date(monthKey + '-01').toLocaleDateString(LOCALE, { timeZone: WIB, month: 'long', year: 'numeric' })
 }
 
-// Returns YYYY-MM-DD in WIB (UTC+7) — server runs UTC, toISOString() would give wrong date before 07:00 WIB
-function toWIBDateString(date: Date): string {
-  const wib = new Date(date.getTime() + 7 * 60 * 60 * 1000)
-  return wib.toISOString().split('T')[0]
+export function getTodayKey(date = new Date()): string {
+  return new Date(date.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10)
 }
 
-export function getTodayKey(): string {
-  return toWIBDateString(new Date())
+export function getMonthRange(month: string) {
+  const start = month + '-01'
+  const next = new Date(start)
+  next.setUTCMonth(next.getUTCMonth() + 1)
+  return { start, end: shiftDateKey(next.toISOString().slice(0, 10), -1) }
 }
 
-export function getPeriodRange(period: 'today' | 'week' | 'month' | 'year'): {
-  start: string
-  end: string
-} {
-  const now = new Date()
-  const end = toWIBDateString(now)
-
-  if (period === 'today') {
-    return { start: end, end }
+export function getPeriodRange(period: 'today' | 'week' | 'month' | 'year', now = new Date()) {
+  const end = getTodayKey(now)
+  switch (period) {
+    case 'today': return { start: end, end }
+    case 'week': return { start: shiftDateKey(end, -6), end }
+    case 'month': return { start: end.slice(0, 7) + '-01', end }
+    case 'year': return { start: end.slice(0, 4) + '-01-01', end }
   }
-  if (period === 'week') {
-    const start = new Date(now)
-    start.setDate(start.getDate() - 7)
-    return { start: toWIBDateString(start), end }
-  }
-  if (period === 'month') {
-    const wibNow = new Date(now.getTime() + 7 * 60 * 60 * 1000)
-    const start = new Date(Date.UTC(wibNow.getUTCFullYear(), wibNow.getUTCMonth(), 1))
-    return { start: start.toISOString().split('T')[0], end }
-  }
-  // year
-  const wibNow = new Date(now.getTime() + 7 * 60 * 60 * 1000)
-  const start = new Date(Date.UTC(wibNow.getUTCFullYear(), 0, 1))
-  return { start: start.toISOString().split('T')[0], end }
 }

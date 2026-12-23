@@ -1,5 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
-import { getDeepseekClient } from '@/lib/deepseek/client'
+import { DEEPSEEK_MODEL, getDeepseekClient } from '@/lib/deepseek/client'
 import { getPeriodRange, getMonthKey } from '@/lib/utils/date'
 import type { InsightCard, InsightResponse } from '@/lib/dashboard/insightTypes'
 
@@ -129,6 +129,7 @@ export async function GET(req: Request) {
     supabase
       .from('transactions')
       .select('amount, type, category, date')
+      .eq('movement', 'ordinary')
       .eq('user_id', userId)
       .gte('date', range.start)
       .lte('date', range.end)
@@ -176,7 +177,7 @@ export async function GET(req: Request) {
   try {
     const client = getDeepseekClient()
     const completion = await client.chat.completions.create({
-      model: 'deepseek-chat',
+      model: DEEPSEEK_MODEL,
       messages: [
         { role: 'system', content: SYSTEM_PROMPT },
         { role: 'user', content: JSON.stringify(summary) },

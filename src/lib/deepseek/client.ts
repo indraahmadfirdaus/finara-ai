@@ -1,5 +1,7 @@
 import OpenAI from 'openai'
 
+export const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-flash'
+
 let _client: OpenAI | null = null
 
 export function getDeepseekClient(): OpenAI {
