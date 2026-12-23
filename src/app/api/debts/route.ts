@@ -1,17 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
+import { executeManual } from '@/lib/chat/manualWrite'
+import { writeSchemas } from '@/lib/chat/operations'
 import { createClient } from '@/lib/supabase/server'
-
-const CreateSchema = z.object({
-  person: z.string().min(1),
-  amount: z.number().int().positive(),
-  type: z.enum(['owe', 'lent']),
-  note: z.string().optional(),
-})
-
-const SettleSchema = z.object({
-  id: z.string().uuid(),
-})
 
 export async function GET(request: NextRequest) {
   const supabase = await createClient()
@@ -38,41 +29,19 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const supabase = await createClient()
-  const { data: { user }, error: authError } = await supabase.auth.getUser()
-  if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-
-  const body = await request.json()
-  const parsed = CreateSchema.safeParse(body)
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 })
-
-  const { data, error } = await supabase
-    .from('debts')
-    .insert({ ...parsed.data, user_id: user.id, source: 'manual' })
-    .select()
-    .single()
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json({ debt: data }, { status: 201 })
+  const db = await createClient()
+  const { data: { user }, error } = await db.auth.getUser()
+  if (error || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const parsed = writeSchemas.add_debt.safeParse(await request.json().catch(() => null))
+  if (!parsed.success) return NextResponse.json({ error: z.flattenError(parsed.error) }, { status: 400 })
+  return executeManual(db, user.id, request, { name: 'add_debt', args: parsed.data }, 'debt', 201)
 }
 
 export async function PATCH(request: NextRequest) {
-  const supabase = await createClient()
-  const { data: { user }, error: authError } = await supabase.auth.getUser()
-  if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-
-  const body = await request.json()
-  const parsed = SettleSchema.safeParse(body)
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 })
-
-  const { data, error } = await supabase
-    .from('debts')
-    .update({ settled: true, settled_at: new Date().toISOString() })
-    .eq('id', parsed.data.id)
-    .eq('user_id', user.id)
-    .select()
-    .single()
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json({ debt: data })
+  const db = await createClient()
+  const { data: { user }, error } = await db.auth.getUser()
+  if (error || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const parsed = writeSchemas.settle_debt.safeParse(await request.json().catch(() => null))
+  if (!parsed.success) return NextResponse.json({ error: z.flattenError(parsed.error) }, { status: 400 })
+  return executeManual(db, user.id, request, { name: 'settle_debt', args: parsed.data }, 'debt')
 }

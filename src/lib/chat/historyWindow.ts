@@ -19,6 +19,21 @@ export function stripCardBlocks(text: string): string {
   return text.replace(CARD_BLOCK_REGEX, '[kartu ditampilkan]')
 }
 
+export function replaceCardsWithReferences(text: string): string {
+  return text.replace(CARD_BLOCK_REGEX, block => {
+    const firstLine = block.indexOf('\n')
+    const type = block.slice(8, firstLine).trim()
+    if (!['transaction', 'budget', 'goal', 'debt', 'asset'].includes(type)) return '[kartu ditampilkan]'
+    try {
+      const row = JSON.parse(block.slice(firstLine + 1, -3).trim())
+      if (typeof row?.id === 'string' && /^[0-9a-f-]{36}$/i.test(row.id)) {
+        return '[referensi lama ' + type + ' id=' + row.id + '; baca ulang dari database]'
+      }
+    } catch { /* Malformed legacy cards have no usable reference. */ }
+    return '[kartu ditampilkan]'
+  })
+}
+
 function truncateToolResult(content: string): string {
   if (content.length <= TOOL_RESULT_MAX_CHARS) return content
   return content.slice(0, TOOL_RESULT_MAX_CHARS) + '…[dipangkas]'
@@ -43,58 +58,34 @@ function groupTurns(rows: ChatHistoryRow[]): ChatHistoryRow[][] {
 }
 
 function convertFullTurn(turn: ChatHistoryRow[]): Msg[] {
-  const msgs: Msg[] = []
-  const validToolCallIds = new Set<string>()
-  for (const row of turn) {
-    if (row.role === 'user') {
-      msgs.push({ role: 'user', content: row.content })
-    } else if (row.role === 'tool_call') {
-      if (!Array.isArray(row.tool_calls_json) || row.tool_calls_json.length === 0) continue
-      const toolCalls = row.tool_calls_json as OpenAI.Chat.ChatCompletionMessageToolCall[]
-      toolCalls.forEach((tc) => validToolCallIds.add(tc.id))
-      msgs.push({ role: 'assistant', content: row.content || null, tool_calls: toolCalls })
-    } else if (row.role === 'tool') {
-      // A tool result without its parent tool_call breaks the API contract — drop it.
-      if (!row.tool_call_id || !validToolCallIds.has(row.tool_call_id)) continue
-      msgs.push({ role: 'tool', tool_call_id: row.tool_call_id, content: truncateToolResult(row.content) })
-    } else if (row.role === 'assistant') {
-      msgs.push({ role: 'assistant', content: row.content })
+  const messages: Msg[] = []
+  for (let index = 0; index < turn.length; index++) {
+    const row = turn[index]
+    if (row.role === 'user' || row.role === 'assistant') {
+      messages.push({ role: row.role, content: row.content })
+      continue
+    }
+    if (row.role !== 'tool_call' || !Array.isArray(row.tool_calls_json)) continue
+    const answers = new Map<string, string>()
+    while (turn[index + 1]?.role === 'tool') {
+      const result = turn[++index]
+      if (result.tool_call_id) answers.set(result.tool_call_id, result.content)
+    }
+    const calls: OpenAI.Chat.ChatCompletionMessageToolCall[] = []
+    const emitted = new Set<string>()
+    for (const entry of row.tool_calls_json) {
+      if (!entry || typeof entry.id !== 'string' || typeof entry.function?.name !== 'string' ||
+          typeof entry.function?.arguments !== 'string' || !answers.has(entry.id) || emitted.has(entry.id)) continue
+      calls.push({ id: entry.id, type: 'function', function: { name: entry.function.name, arguments: entry.function.arguments } })
+      emitted.add(entry.id)
+    }
+    if (!calls.length) continue
+    messages.push({ role: 'assistant', content: row.content || null, tool_calls: calls })
+    for (const call of calls) {
+      messages.push({ role: 'tool', tool_call_id: call.id, content: truncateToolResult(answers.get(call.id)!) })
     }
   }
-
-  // Pairing safety post-process: collect the set of tool_call ids that are
-  // actually answered by an emitted tool message in this turn.
-  const answeredIds = new Set<string>()
-  for (const m of msgs) {
-    if (m.role === 'tool') {
-      answeredIds.add((m as OpenAI.Chat.ChatCompletionToolMessageParam).tool_call_id)
-    }
-  }
-
-  // For each assistant message that carries tool_calls, filter its tool_calls
-  // to only those ids that were answered. If the filtered list is empty, either
-  // replace the message with a content-only message (if there is text) or drop
-  // it entirely — an empty tool_calls array triggers a 400 from the API.
-  const result: Msg[] = []
-  for (const m of msgs) {
-    if (m.role === 'assistant' && Array.isArray((m as OpenAI.Chat.ChatCompletionAssistantMessageParam).tool_calls)) {
-      const assistantMsg = m as OpenAI.Chat.ChatCompletionAssistantMessageParam
-      const filtered = (assistantMsg.tool_calls ?? []).filter((tc) => answeredIds.has(tc.id))
-      if (filtered.length === 0) {
-        // No answered tool_calls — replace with content-only or drop.
-        if (assistantMsg.content && typeof assistantMsg.content === 'string' && assistantMsg.content.length > 0) {
-          result.push({ role: 'assistant', content: assistantMsg.content })
-        }
-        // else: drop entirely
-      } else {
-        result.push({ ...assistantMsg, tool_calls: filtered })
-      }
-    } else {
-      result.push(m)
-    }
-  }
-
-  return result
+  return messages
 }
 
 // Old turns keep only user/assistant text; card JSON is replaced so stale

@@ -36,6 +36,7 @@ export async function GET() {
     supabase
       .from('transactions')
       .select('amount, type, date')
+      .eq('movement', 'ordinary')
       .eq('user_id', user.id)
       .gte('date', range.start)
       .lte('date', range.end)

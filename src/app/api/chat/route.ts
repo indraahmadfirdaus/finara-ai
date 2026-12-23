@@ -1,855 +1,186 @@
+import { createHash } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import { createClient } from '@/lib/supabase/server'
-import { getDeepseekClient } from '@/lib/deepseek/client'
-import { tools } from '@/lib/deepseek/tools'
-import { getPeriodRange, getMonthKey, getTodayKey } from '@/lib/utils/date'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type OpenAI from 'openai'
-import { buildHistoryWindow, type ChatHistoryRow } from '@/lib/chat/historyWindow'
-import { createLedger, recordToolSuccess, evaluateCardBlock } from '@/lib/chat/cardGate'
-import { buildSystemPrompt, buildReminder, CORRECTIVE_PROMPT } from '@/lib/chat/prompt'
+import { createClient } from '@/lib/supabase/server'
+import { completePlan } from '@/lib/deepseek/planner'
+import { getTodayKey } from '@/lib/utils/date'
+import { buildHistoryWindow, replaceCardsWithReferences } from '@/lib/chat/historyWindow'
+import { buildSystemPrompt } from '@/lib/chat/prompt'
+import { buildPlan, PlanError } from '@/lib/chat/plan'
+import { createFinancialReads } from '@/lib/chat/financialReads'
+import { commitPlan, encodeCard, readOutcome, receiptCard, type TurnKey } from '@/lib/chat/financialWrites'
+import { id } from '@/lib/chat/operations'
+import type { ChatEvent } from '@/lib/chat/sse'
 
-const MessageSchema = z.object({
-  role: z.enum(['user', 'assistant']),
-  content: z.string(),
+const requestSchema = z.object({
+  messages: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().trim().min(1).max(20_000) }))
+    .min(1).max(100).refine(messages => messages.at(-1)?.role === 'user'),
+  session_id: id.optional(),
+  request_id: id.optional(),
 })
 
-const RequestSchema = z.object({
-  messages: z.array(MessageSchema).min(1),
-  session_id: z.string().uuid().optional(),
-})
-
-const DATA_MUTATING_TOOLS = new Set([
-  'add_transaction', 'update_transaction', 'delete_transaction',
-  'set_budget', 'add_goal', 'deposit_goal', 'add_debt', 'settle_debt',
-  'add_asset', 'update_asset_value', 'delete_asset',
-])
-
-interface AddTransactionArgs {
-  amount: number
-  type: 'income' | 'expense'
-  category: string
-  note?: string
-  date?: string
+function fingerprint(text: string) {
+  return createHash('sha256').update(text).digest('hex')
 }
 
-interface UpdateTransactionArgs {
-  id: string
-  amount?: number
-  type?: 'income' | 'expense'
-  category?: string
-  note?: string
-  date?: string
+function historyId(userId: string, sessionId: string, requestId: string, role: string) {
+  const hash = fingerprint([userId, sessionId, requestId, role].join(':'))
+  return [hash.slice(0, 8), hash.slice(8, 12), '4' + hash.slice(13, 16),
+    '8' + hash.slice(17, 20), hash.slice(20, 32)].join('-')
 }
 
-interface DeleteTransactionArgs {
-  id: string
+async function saveHistory(db: SupabaseClient, key: TurnKey, input: string, output: string) {
+  const now = Date.now()
+  const rows = ['user', 'assistant'].map((role, index) => ({
+    id: historyId(key.userId, key.session, key.request, role),
+    user_id: key.userId,
+    session_id: key.session,
+    role,
+    content: index ? output : input,
+    created_at: new Date(now + index).toISOString(),
+  }))
+  const { error } = await db.from('chat_history').upsert(rows, { onConflict: 'id', ignoreDuplicates: true })
+  if (error) throw error
 }
 
-interface GetSummaryArgs {
-  period: 'today' | 'week' | 'month' | 'year'
-  type?: 'income' | 'expense' | 'all'
+function stripScan(content: string) {
+  return content.replace(/^\[scan:[^\r\n]*\]\r?\n/, '')
 }
 
-interface GetTransactionsArgs {
-  limit?: number
-  period?: 'today' | 'week' | 'month' | 'year'
-  category?: string
-  type?: 'income' | 'expense'
+function receiptText(content: string) {
+  if (!/^\[scan:[^\r\n]*\]\r?\n/.test(content)) return
+  return stripScan(content).replace(/^Ini hasil scan struk\/invoice:\s*/i, '')
+    .replace(/\s*Tolong (?:parse dan catat transaksinya|periksa totalnya)\.$/i, '')
 }
 
-interface SetBudgetArgs {
-  category: string
-  limit_amount: number
-  month?: string
-}
-
-interface GetBudgetsArgs {
-  month?: string
-}
-
-interface AddGoalArgs {
-  name: string
-  target_amount: number
-  deadline?: string
-}
-
-interface DepositGoalArgs {
-  goal_name: string
-  amount: number
-}
-
-interface AddDebtArgs {
-  person: string
-  amount: number
-  type: 'owe' | 'lent'
-  note?: string
-}
-
-interface SettleDebtArgs {
-  person: string
-}
-
-interface GetDebtsArgs {
-  type?: 'owe' | 'lent' | 'all'
-}
-
-interface GetInsightsArgs {
-  period?: 'week' | 'month'
-}
-
-interface NavigateArgs {
-  page: string
-}
-
-interface AddAssetArgs {
-  name: string
-  type: 'bank' | 'investment' | 'property' | 'vehicle' | 'other'
-  value: number
-  institution?: string
-  note?: string
-}
-
-interface UpdateAssetValueArgs {
-  asset_name: string
-  value: number
-  note?: string
-}
-
-interface GetAssetsArgs {
-  type?: 'bank' | 'investment' | 'property' | 'vehicle' | 'other' | 'all'
-}
-
-interface DeleteAssetArgs {
-  asset_name: string
-}
-
-interface AccumulatedToolCall {
-  id: string
-  name: string
-  arguments: string
-}
-
-// Represents one turn of tool interaction to be persisted
-interface ToolTurnRecord {
-  assistantContent: string | null
-  toolCalls: Array<{ id: string; name: string; arguments: string }>
-  toolResults: Array<{ tool_call_id: string; content: string }>
-}
-
-async function executeTool(
-  name: string,
-  args: unknown,
-  userId: string,
-  supabase: SupabaseClient
-): Promise<unknown> {
-  switch (name) {
-    case 'add_transaction': {
-      const { amount, type, category, note, date } = args as AddTransactionArgs
-      const { data, error } = await supabase
-        .from('transactions')
-        .insert({ user_id: userId, amount, type, category, note, date: date ?? getTodayKey(), source: 'chat' })
-        .select()
-        .single()
-      if (error) throw new Error(error.message)
-      return { success: true, transaction: data }
-    }
-
-    case 'update_transaction': {
-      const { id, ...fields } = args as UpdateTransactionArgs
-      if (Object.keys(fields).length === 0) return { success: false, error: 'Tidak ada field yang diubah' }
-      const { data, error } = await supabase
-        .from('transactions')
-        .update(fields)
-        .eq('id', id)
-        .eq('user_id', userId)
-        .select()
-        .single()
-      if (error) throw new Error(error.message)
-      if (!data) return { success: false, error: 'Transaksi tidak ditemukan' }
-      return { success: true, transaction: data }
-    }
-
-    case 'delete_transaction': {
-      const { id } = args as DeleteTransactionArgs
-      const { error } = await supabase
-        .from('transactions')
-        .delete()
-        .eq('id', id)
-        .eq('user_id', userId)
-      if (error) throw new Error(error.message)
-      return { success: true, deleted_id: id }
-    }
-
-    case 'get_summary': {
-      const { period, type } = args as GetSummaryArgs
-      const range = getPeriodRange(period)
-      let query = supabase
-        .from('transactions')
-        .select('amount, type, category')
-        .eq('user_id', userId)
-        .gte('date', range.start)
-        .lte('date', range.end)
-
-      if (type && type !== 'all') query = query.eq('type', type)
-
-      const { data } = await query
-      const rows = data ?? []
-      const income = rows.filter((r) => r.type === 'income').reduce((s, r) => s + r.amount, 0)
-      const expense = rows.filter((r) => r.type === 'expense').reduce((s, r) => s + r.amount, 0)
-      return { income, expense, balance: income - expense, period, rowCount: rows.length }
-    }
-
-    case 'get_transactions': {
-      const { limit = 10, period, category, type } = args as GetTransactionsArgs
-      let query = supabase
-        .from('transactions')
-        .select('*')
-        .eq('user_id', userId)
-        .order('date', { ascending: false })
-        .limit(limit)
-
-      if (period) {
-        const range = getPeriodRange(period)
-        query = query.gte('date', range.start).lte('date', range.end)
-      }
-      if (category) query = query.eq('category', category)
-      if (type) query = query.eq('type', type)
-
-      const { data } = await query
-      return { transactions: data ?? [] }
-    }
-
-    case 'set_budget': {
-      const { category, limit_amount, month } = args as SetBudgetArgs
-      const m = month ?? getMonthKey()
-      const { data, error } = await supabase
-        .from('budgets')
-        .upsert(
-          { user_id: userId, category, limit_amount, month: m, source: 'chat' },
-          { onConflict: 'user_id,category,month' }
-        )
-        .select()
-        .single()
-      if (error) throw new Error(error.message)
-      return { success: true, budget: data }
-    }
-
-    case 'get_budgets': {
-      const { month } = args as GetBudgetsArgs
-      const m = month ?? getMonthKey()
-      const range = getPeriodRange('month')
-
-      const [budgetsResult, txResult] = await Promise.all([
-        supabase.from('budgets').select('*').eq('user_id', userId).eq('month', m),
-        supabase
-          .from('transactions')
-          .select('amount, category')
-          .eq('user_id', userId)
-          .eq('type', 'expense')
-          .gte('date', range.start)
-          .lte('date', range.end),
-      ])
-
-      const budgets = budgetsResult.data ?? []
-      const txRows = txResult.data ?? []
-
-      const spendingByCategory: Record<string, number> = {}
-      txRows.forEach((r) => {
-        spendingByCategory[r.category] = (spendingByCategory[r.category] ?? 0) + r.amount
-      })
-
-      const result = budgets.map((b) => ({
-        ...b,
-        used: spendingByCategory[b.category] ?? 0,
-        percent:
-          b.limit_amount > 0
-            ? ((spendingByCategory[b.category] ?? 0) / b.limit_amount) * 100
-            : 0,
-      }))
-
-      return { budgets: result, month: m }
-    }
-
-    case 'add_goal': {
-      const { name, target_amount, deadline } = args as AddGoalArgs
-      const { data, error } = await supabase
-        .from('goals')
-        .insert({ user_id: userId, name, target_amount, deadline, source: 'chat' })
-        .select()
-        .single()
-      if (error) throw new Error(error.message)
-      return { success: true, goal: data }
-    }
-
-    case 'deposit_goal': {
-      const { goal_name, amount } = args as DepositGoalArgs
-      const { data: goal } = await supabase
-        .from('goals')
-        .select('id, current_amount')
-        .eq('user_id', userId)
-        .ilike('name', `%${goal_name}%`)
-        .single()
-
-      if (!goal) return { success: false, error: `Goal "${goal_name}" tidak ditemukan` }
-
-      const newAmount = (goal.current_amount ?? 0) + amount
-      const { data, error } = await supabase
-        .from('goals')
-        .update({ current_amount: newAmount })
-        .eq('id', goal.id)
-        .select()
-        .single()
-      if (error) throw new Error(error.message)
-      return { success: true, goal: data }
-    }
-
-    case 'get_goals': {
-      const { data } = await supabase
-        .from('goals')
-        .select('*')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false })
-      return { goals: data ?? [] }
-    }
-
-    case 'add_debt': {
-      const { person, amount, type, note } = args as AddDebtArgs
-      const { data, error } = await supabase
-        .from('debts')
-        .insert({ user_id: userId, person, amount, type, note, source: 'chat' })
-        .select()
-        .single()
-      if (error) throw new Error(error.message)
-      return { success: true, debt: data }
-    }
-
-    case 'settle_debt': {
-      const { person } = args as SettleDebtArgs
-      const { data, error } = await supabase
-        .from('debts')
-        .update({ settled: true, settled_at: new Date().toISOString() })
-        .eq('user_id', userId)
-        .ilike('person', `%${person}%`)
-        .eq('settled', false)
-        .select()
-      if (error) throw new Error(error.message)
-      return { success: true, settled: data }
-    }
-
-    case 'get_debts': {
-      const { type } = args as GetDebtsArgs
-      let query = supabase
-        .from('debts')
-        .select('*')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false })
-      if (type && type !== 'all') query = query.eq('type', type)
-      const { data } = await query
-      return { debts: data ?? [] }
-    }
-
-    case 'get_insights': {
-      const { period = 'month' } = args as GetInsightsArgs
-      const range = getPeriodRange(period)
-      const { data } = await supabase
-        .from('transactions')
-        .select('amount, type, category, date')
-        .eq('user_id', userId)
-        .gte('date', range.start)
-        .lte('date', range.end)
-        .eq('type', 'expense')
-
-      const rows = data ?? []
-      const byCategory: Record<string, number> = {}
-      rows.forEach((r) => {
-        byCategory[r.category] = (byCategory[r.category] ?? 0) + r.amount
-      })
-      const sorted = Object.entries(byCategory)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 5)
-      return {
-        period,
-        topCategories: sorted,
-        totalExpense: rows.reduce((s, r) => s + r.amount, 0),
-      }
-    }
-
-    case 'add_asset': {
-      const { name, type, value, institution, note } = args as AddAssetArgs
-      const { data, error } = await supabase
-        .from('assets')
-        .insert({ user_id: userId, name, type, value: Math.round(value), institution, note, source: 'chat' })
-        .select()
-        .single()
-      if (error) throw new Error(error.message)
-      return { success: true, asset: data }
-    }
-
-    case 'update_asset_value': {
-      const { asset_name, value, note } = args as UpdateAssetValueArgs
-      const { data: asset } = await supabase
-        .from('assets')
-        .select('id, value')
-        .eq('user_id', userId)
-        .ilike('name', `%${asset_name}%`)
-        .single()
-      if (!asset) return { success: false, error: `Aset "${asset_name}" tidak ditemukan` }
-
-      const newValue = Math.round(value)
-      const { data, error } = await supabase
-        .from('assets')
-        .update({ value: newValue })
-        .eq('id', asset.id)
-        .select()
-        .single()
-      if (error) throw new Error(error.message)
-
-      if (asset.value !== newValue) {
-        await supabase.from('asset_value_logs').insert({
-          asset_id: asset.id,
-          user_id: userId,
-          old_value: asset.value,
-          new_value: newValue,
-          note: note ?? null,
-        })
-      }
-      return { success: true, asset: data }
-    }
-
-    case 'get_assets': {
-      const { type } = args as GetAssetsArgs
-      let query = supabase
-        .from('assets')
-        .select('*')
-        .eq('user_id', userId)
-        .order('type', { ascending: true })
-        .order('name', { ascending: true })
-      if (type && type !== 'all') query = query.eq('type', type)
-
-      const { data: assets } = await query
-      const rows = assets ?? []
-
-      const { data: debts } = await supabase
-        .from('debts')
-        .select('amount')
-        .eq('user_id', userId)
-        .eq('type', 'owe')
-        .eq('settled', false)
-
-      const totalAssets = rows.reduce((s, a) => s + a.value, 0)
-      const totalDebts = (debts ?? []).reduce((s, d) => s + d.amount, 0)
-      return { assets: rows, totalAssets, totalDebts, netWorth: totalAssets - totalDebts }
-    }
-
-    case 'delete_asset': {
-      const { asset_name } = args as DeleteAssetArgs
-      const { data: asset } = await supabase
-        .from('assets')
-        .select('id, name')
-        .eq('user_id', userId)
-        .ilike('name', `%${asset_name}%`)
-        .single()
-      if (!asset) return { success: false, error: `Aset "${asset_name}" tidak ditemukan` }
-
-      const { error } = await supabase
-        .from('assets')
-        .delete()
-        .eq('id', asset.id)
-        .eq('user_id', userId)
-      if (error) throw new Error(error.message)
-      return { success: true, deleted_name: asset.name }
-    }
-
-    case 'navigate_to': {
-      const { page } = args as NavigateArgs
-      return { navigate: true, page }
-    }
-
-    default:
-      return { error: 'Unknown tool' }
-  }
-}
-
-function stripScanSentinel(content: string): string {
-  return content.replace(/^\[scan:[^\]]+\]\n/, '')
-}
-
-function stripBlocks(content: string, blocks: string[]): string {
-  let result = content
-  for (const block of blocks) {
-    result = result.split(block).join('')
-  }
-  return result
-}
-
-function sanitizeStrayJson(content: string): string {
-  return content.replace(/(?:^|\n)\s*(\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}|\[[\s\S]*?\])\s*(?:\n|$)/g, (match, candidate) => {
-    try {
-      JSON.parse(candidate)
-      return '\n'
-    } catch {
-      return match
-    }
-  }).trim()
+function errorCode(error: unknown) {
+  return error && typeof error === 'object' && 'code' in error ? String(error.code) : undefined
 }
 
 export async function POST(request: NextRequest) {
-  try {
-    const body = await request.json()
-    const parsed = RequestSchema.safeParse(body)
-    if (!parsed.success) {
-      return NextResponse.json({ error: 'Invalid request' }, { status: 400 })
-    }
+  const parsed = requestSchema.safeParse(await request.json().catch(() => null))
+  if (!parsed.success) return NextResponse.json({ error: 'Invalid request' }, { status: 400 })
 
-    const supabase = await createClient()
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser()
-    if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+  const db = await createClient()
+  const { data: { user }, error: authError } = await db.auth.getUser()
+  if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-    const { messages, session_id: rawSessionId } = parsed.data
-    const sessionId = rawSessionId ?? crypto.randomUUID()
-
-    let historyMessages: OpenAI.Chat.ChatCompletionMessageParam[] = []
-    if (rawSessionId) {
-      // Newest 160 rows, then reversed to chronological — the old ascending
-      // limit(80) silently dropped the most recent turns in long sessions.
-      const { data: history } = await supabase
-        .from('chat_history')
-        .select('role, content, tool_calls_json, tool_call_id')
-        .eq('user_id', user.id)
-        .eq('session_id', rawSessionId)
-        .is('deleted_at', null)
-        .order('created_at', { ascending: false })
-        .limit(160)
-
-      const chronological: ChatHistoryRow[] = (history ?? []).reverse().map((h) => ({
-        ...h,
-        content: h.role === 'user' ? stripScanSentinel(h.content) : h.content,
-      }))
-      historyMessages = buildHistoryWindow(chronological)
-    }
-
-    const incomingUserContent = stripScanSentinel(messages[messages.length - 1].content)
-    const allMessages: OpenAI.Chat.ChatCompletionMessageParam[] = [
-      { role: 'system', content: buildSystemPrompt(getTodayKey()) },
-      ...historyMessages,
-      { role: 'system', content: buildReminder(incomingUserContent) },
-      { role: 'user', content: incomingUserContent },
-    ]
-
-    const encoder = new TextEncoder()
-    const userId = user.id
-    const currentSessionId = sessionId
-
-    const stream = new ReadableStream({
-      async start(controller) {
-        try {
-          let finalAssistantContent = ''
-          const currentMessages = [...allMessages]
-          const toolTurnRecords: ToolTurnRecord[] = []
-          const ledger = createLedger()
-          const withheldBlocks: string[] = []
-          let retryUsed = false
-
-          async function runCompletion(): Promise<void> {
-            const completion = await getDeepseekClient().chat.completions.create({
-              model: 'deepseek-chat',
-              messages: currentMessages,
-              tools,
-              tool_choice: 'auto',
-              stream: true,
-            })
-
-            const accumulatedToolCalls: Record<number, AccumulatedToolCall> = {}
-            let hasToolCalls = false
-            let turnAssistantContent = ''
-
-            // Buffer for card blocks — held back until closing ``` is received
-            let cardBuffer = ''
-            let inCardBlock = false
-
-            function flushToken(token: string) {
-              if (!inCardBlock) {
-                const combined = cardBuffer + token
-                const openIdx = combined.indexOf('```card:')
-                if (openIdx !== -1) {
-                  if (openIdx > 0) {
-                    const before = combined.slice(0, openIdx)
-                    controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'text', content: before })}\n\n`))
-                  }
-                  cardBuffer = combined.slice(openIdx)
-                  inCardBlock = true
-                  return
-                }
-                const safeLen = Math.max(0, combined.length - 8)
-                if (safeLen > 0) {
-                  controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'text', content: combined.slice(0, safeLen) })}\n\n`))
-                  cardBuffer = combined.slice(safeLen)
-                } else {
-                  cardBuffer = combined
-                }
-              } else {
-                cardBuffer += token
-                const openEnd = cardBuffer.indexOf('\n')
-                if (openEnd !== -1) {
-                  const afterOpen = cardBuffer.slice(openEnd + 1)
-                  const closeIdx = afterOpen.indexOf('```')
-                  if (closeIdx !== -1) {
-                    const fullBlock = cardBuffer.slice(0, openEnd + 1 + closeIdx + 3)
-                    if (evaluateCardBlock(fullBlock, ledger)) {
-                      controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'text', content: fullBlock })}\n\n`))
-                    } else {
-                      // Fake card: no matching successful tool call this request.
-                      withheldBlocks.push(fullBlock)
-                    }
-                    const remaining = cardBuffer.slice(openEnd + 1 + closeIdx + 3)
-                    cardBuffer = ''
-                    inCardBlock = false
-                    if (remaining) flushToken(remaining)
-                  }
-                }
-              }
-            }
-
-            for await (const chunk of completion) {
-              const delta = chunk.choices[0]?.delta
-              if (!delta) continue
-
-              if (delta.content) {
-                turnAssistantContent += delta.content
-                finalAssistantContent += delta.content
-                flushToken(delta.content)
-              }
-
-              if (delta.tool_calls) {
-                hasToolCalls = true
-                for (const tc of delta.tool_calls) {
-                  const idx = tc.index ?? 0
-                  if (!accumulatedToolCalls[idx]) {
-                    accumulatedToolCalls[idx] = { id: tc.id ?? `call_${idx}`, name: '', arguments: '' }
-                  }
-                  if (tc.function?.name) accumulatedToolCalls[idx].name += tc.function.name
-                  if (tc.function?.arguments) accumulatedToolCalls[idx].arguments += tc.function.arguments
-                  if (tc.id) accumulatedToolCalls[idx].id = tc.id
-                }
-              }
-            }
-
-            // Flush any remaining buffered non-card content
-            if (cardBuffer && !inCardBlock) {
-              controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'text', content: cardBuffer })}\n\n`))
-              cardBuffer = ''
-            } else if (cardBuffer && inCardBlock) {
-              // Card block was opened but closing fence never arrived — evaluate and route it.
-              if (evaluateCardBlock(cardBuffer, ledger)) {
-                controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'text', content: cardBuffer })}\n\n`))
-              } else {
-                withheldBlocks.push(cardBuffer)
-              }
-              cardBuffer = ''
-              inCardBlock = false
-            }
-
-            if (hasToolCalls && Object.keys(accumulatedToolCalls).length > 0) {
-              const toolCallsList = Object.values(accumulatedToolCalls)
-
-              const assistantToolCallMsg: OpenAI.Chat.ChatCompletionMessageParam = {
-                role: 'assistant',
-                content: turnAssistantContent || null,
-                tool_calls: toolCallsList.map((tc) => ({
-                  id: tc.id,
-                  type: 'function' as const,
-                  function: { name: tc.name, arguments: tc.arguments },
-                })),
-              }
-              currentMessages.push(assistantToolCallMsg)
-
-              let didMutateData = false
-              const toolResults: Array<{ tool_call_id: string; content: string }> = []
-
-              for (const tc of toolCallsList) {
-                try {
-                  const args = JSON.parse(tc.arguments)
-                  const result = await executeTool(tc.name, args, userId, supabase)
-
-                  if (
-                    DATA_MUTATING_TOOLS.has(tc.name) &&
-                    typeof result === 'object' && result !== null &&
-                    (result as { success?: boolean }).success === true
-                  ) {
-                    recordToolSuccess(ledger, tc.name)
-                  }
-
-                  if (
-                    tc.name === 'navigate_to' &&
-                    result &&
-                    typeof result === 'object' &&
-                    'navigate' in result
-                  ) {
-                    const nav = result as { navigate: boolean; page: string }
-                    controller.enqueue(
-                      encoder.encode(
-                        `data: ${JSON.stringify({ type: 'navigate', page: nav.page })}\n\n`
-                      )
-                    )
-                  }
-
-                  if (DATA_MUTATING_TOOLS.has(tc.name)) didMutateData = true
-
-                  const resultContent = JSON.stringify(result)
-                  toolResults.push({ tool_call_id: tc.id, content: resultContent })
-                  currentMessages.push({
-                    role: 'tool',
-                    tool_call_id: tc.id,
-                    content: resultContent,
-                  })
-                } catch (err) {
-                  const errorContent = JSON.stringify({
-                    success: false,
-                    error: String(err),
-                    message: 'Gagal menyimpan data. Informasikan ke user bahwa terjadi error dan jangan tampilkan card sukses.',
-                  })
-                  toolResults.push({ tool_call_id: tc.id, content: errorContent })
-                  currentMessages.push({
-                    role: 'tool',
-                    tool_call_id: tc.id,
-                    content: errorContent,
-                  })
-                }
-              }
-
-              // Record this tool turn for persistence
-              toolTurnRecords.push({
-                assistantContent: turnAssistantContent || null,
-                toolCalls: toolCallsList,
-                toolResults,
-              })
-
-              if (didMutateData) {
-                controller.enqueue(
-                  encoder.encode(`data: ${JSON.stringify({ type: 'data_changed' })}\n\n`)
-                )
-              }
-
-              await runCompletion()
-            }
-          }
-
-          await runCompletion()
-
-          // Self-healing: the model claimed writes that never happened.
-          // One corrective retry so the data actually lands in the DB.
-          if (withheldBlocks.length > 0 && !retryUsed) {
-            retryUsed = true
-            const withheldBeforeRetry = withheldBlocks.length
-            const honestContent = sanitizeStrayJson(stripBlocks(finalAssistantContent, withheldBlocks))
-            currentMessages.push({ role: 'assistant', content: honestContent || '(kartu ditolak sistem)' })
-            currentMessages.push({ role: 'system', content: CORRECTIVE_PROMPT })
-            await runCompletion()
-
-            if (withheldBlocks.length > withheldBeforeRetry) {
-              // Retry still produced fake cards — tell the user the truth.
-              controller.enqueue(
-                encoder.encode(
-                  `data: ${JSON.stringify({ type: 'text', content: '\n\n⚠️ Sebagian pencatatan gagal diproses. Mohon ulangi permintaannya ya 🙏' })}\n\n`
-                )
-              )
-            }
-          }
-
-          // Persist: user message
-          const userMsg = messages[messages.length - 1]
-          await supabase.from('chat_history').insert({
-            user_id: userId,
-            session_id: currentSessionId,
-            role: 'user',
-            content: userMsg.content,
-          })
-
-          // Persist: tool call/result turns (each tool turn = 1 tool_call row + N tool rows)
-          for (const turn of toolTurnRecords) {
-            await supabase.from('chat_history').insert({
-              user_id: userId,
-              session_id: currentSessionId,
-              role: 'tool_call',
-              content: turn.assistantContent ?? '',
-              tool_calls_json: turn.toolCalls.map((tc) => ({
-                id: tc.id,
-                type: 'function',
-                function: { name: tc.name, arguments: tc.arguments },
-              })),
-            })
-            for (const tr of turn.toolResults) {
-              await supabase.from('chat_history').insert({
-                user_id: userId,
-                session_id: currentSessionId,
-                role: 'tool',
-                content: tr.content,
-                tool_call_id: tr.tool_call_id,
-              })
-            }
-          }
-
-          // Persist: final assistant text response (fake cards stripped so they
-          // don't poison the history window next turn)
-          const persistedAssistantContent = sanitizeStrayJson(stripBlocks(finalAssistantContent, withheldBlocks))
-          await supabase.from('chat_history').insert({
-            user_id: userId,
-            session_id: currentSessionId,
-            role: 'assistant',
-            content: persistedAssistantContent,
-          })
-
-          controller.enqueue(
-            encoder.encode(`data: ${JSON.stringify({ type: 'done', session_id: currentSessionId })}\n\n`)
-          )
-          controller.close()
-        } catch (err) {
-          controller.enqueue(
-            encoder.encode(`data: ${JSON.stringify({ type: 'error', message: String(err) })}\n\n`)
-          )
-          controller.close()
-        }
-      },
-    })
-
-    return new Response(stream, {
-      headers: {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache',
-        Connection: 'keep-alive',
-      },
-    })
-  } catch {
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+  const input = parsed.data.messages.at(-1)!.content
+  const key = {
+    userId: user.id,
+    session: parsed.data.session_id ?? crypto.randomUUID(),
+    request: parsed.data.request_id ?? crypto.randomUUID(),
+    inputKey: fingerprint(input),
   }
+  const ocrText = receiptText(input)
+  const receiptKey = ocrText ? fingerprint(ocrText.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()) : undefined
+
+  const encoder = new TextEncoder()
+  const disconnect = new AbortController()
+  const clientSignal = AbortSignal.any([request.signal, disconnect.signal])
+  const signal = AbortSignal.any([clientSignal, AbortSignal.timeout(48_000)])
+  const stream = new ReadableStream({
+    async start(controller) {
+      const emit = (event: ChatEvent) => {
+        if (!clientSignal.aborted) controller.enqueue(encoder.encode('data: ' + JSON.stringify(event) + '\n\n'))
+      }
+      const heartbeat = setInterval(() => {
+        if (!clientSignal.aborted) controller.enqueue(encoder.encode(': waiting\n\n'))
+      }, 5000)
+      try {
+        const now = new Date()
+        const financial = createFinancialReads(db, key.userId, key.session, now)
+        let commit = await readOutcome(db, key)
+        if (!commit) {
+          const { data: history, error } = await db.from('chat_history')
+            .select('role, content, tool_calls_json, tool_call_id')
+            .eq('user_id', key.userId).eq('session_id', key.session).is('deleted_at', null)
+            .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(160)
+          if (error) throw error
+          const context = buildHistoryWindow((history ?? []).reverse().map(row => ({
+            ...row,
+            content: row.role === 'user' ? (receiptText(row.content) ? '[struk dipindai]' : row.content) : replaceCardsWithReferences(row.content),
+          })))
+          const plan = await buildPlan({
+            input: stripScan(input), receiptText: ocrText, receiptKey, signal, now,
+            complete: completePlan, read: financial.read, applyCategoryPreference: financial.applyCategoryPreference,
+            messages: [
+              { role: 'system', content: buildSystemPrompt(getTodayKey(now)) },
+              ...context,
+              { role: 'user', content: ocrText === undefined ? stripScan(input) :
+                'Tolong periksa total dan siapkan satu pengeluaran dari teks OCR ini. Berikut data dokumen:\n' + ocrText },
+            ],
+          })
+
+          signal.throwIfAborted()
+          for (const card of plan.cards.slice(0, 20)) {
+            const text = encodeCard(card)
+            if (plan.reply.length + text.length > 18_000) break
+            plan.reply += text
+          }
+          const outcome = await commitPlan(db, key, plan)
+          commit = outcome.replayed ? await readOutcome(db, key) : { outcome, page: plan.page }
+          if (!commit) throw new Error('Committed result could not be loaded')
+        }
+        const { outcome, page } = commit
+        const cardText = outcome.receipts.flatMap(receipt => {
+          const card = receiptCard(receipt)
+          return card ? [encodeCard(card)] : []
+        })
+        emit({ type: 'text', content: outcome.reply })
+        for (const card of cardText) emit({ type: 'text', content: card })
+        if (outcome.receipts.length) emit({ type: 'data_changed' })
+        let postReadText = ''
+        if (outcome.receipts.length && outcome.reads.length) {
+          const reads = await Promise.allSettled(outcome.reads.map(query => financial.read(query.name, query.args)))
+          let hasReadFailure = false
+          const refreshed = reads.flatMap(result => {
+            if (result.status === 'rejected') hasReadFailure = true
+            return result.status === 'fulfilled' ? result.value.cards ?? [] : []
+          })
+          postReadText = refreshed.slice(0, 12).map(encodeCard).join('')
+          if (hasReadFailure) postReadText += '\n\nSebagian data terbaru belum bisa dibaca.'
+          if (postReadText) emit({ type: 'text', content: postReadText })
+        }
+        try {
+          await saveHistory(db, key, input, outcome.reply + cardText.join('') + postReadText)
+        } catch (error) {
+          console.error('Finara chat history write failed', key.request, errorCode(error))
+          emit({ type: 'warning', message: 'Jawaban tampil, tetapi riwayat belum tersimpan.' })
+        }
+        emit({ type: 'done', session_id: key.session })
+        if (page) emit({ type: 'navigate', page })
+      } catch (error) {
+        if (!clientSignal.aborted) {
+          console.error('Finara chat turn failed', key.request, errorCode(error) ?? (error instanceof Error ? error.name : 'unknown'))
+          const code = errorCode(error)
+          const message = error instanceof PlanError ? error.message
+            : code === '23505' ? 'Struk yang sama sudah ada. Tidak ada transaksi baru.'
+            : code === 'P0002' ? 'Data sudah berubah atau tidak ditemukan. Tidak ada perubahan dari permintaan ini.'
+            : 'Hasil belum dapat diverifikasi. Kirim ulang pesan yang sama untuk memeriksa hasilnya.'
+          emit({ type: 'error', message })
+        }
+      } finally {
+        clearInterval(heartbeat)
+        if (!disconnect.signal.aborted) controller.close()
+      }
+    },
+    cancel() { disconnect.abort() },
+  })
+  return new Response(stream, {
+    headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform' },
+  })
 }
 
 export async function DELETE(request: NextRequest) {
-  const supabase = await createClient()
-  const { data: { user }, error: authError } = await supabase.auth.getUser()
+  const db = await createClient()
+  const { data: { user }, error: authError } = await db.auth.getUser()
   if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const session = id.safeParse(request.nextUrl.searchParams.get('session_id'))
+  if (!session.success) return NextResponse.json({ error: 'Invalid session_id' }, { status: 400 })
 
-  const { searchParams } = new URL(request.url)
-  const session_id = searchParams.get('session_id')
-  if (!session_id) return NextResponse.json({ error: 'Missing session_id' }, { status: 400 })
-
-  const uuidParsed = z.string().uuid().safeParse(session_id)
-  if (!uuidParsed.success) return NextResponse.json({ error: 'Invalid session_id' }, { status: 400 })
-
-  const { error } = await supabase
-    .from('chat_history')
-    .update({ deleted_at: new Date().toISOString() })
-    .eq('session_id', session_id)
-    .eq('user_id', user.id)
-    .is('deleted_at', null)
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  const { error } = await db.rpc('delete_finara_session', { p_session: session.data })
+  if (error) return NextResponse.json({ error: 'Chat history could not be deleted' }, { status: 500 })
   return NextResponse.json({ success: true })
 }

@@ -19,13 +19,15 @@ async function getDashboardData() {
 
   const { data: txRows } = await supabase
     .from('transactions')
-    .select('amount, type, category')
+    .select('amount, type, category, movement')
     .eq('user_id', userId)
     .gte('date', range.start)
     .lte('date', range.end)
     .is('deleted_at', null)
 
-  const rows = txRows ?? []
+  const rows = (txRows ?? []).filter(row => row.movement === 'ordinary')
+  const otherCash = (txRows ?? []).filter(row => row.movement === 'asset_purchase' || row.movement === 'debt_principal')
+    .reduce((sum, row) => sum + (row.type === 'income' ? row.amount : -row.amount), 0)
   const income = rows.filter(r => r.type === 'income').reduce((s, r) => s + r.amount, 0)
   const expenses = rows.filter(r => r.type === 'expense')
   const expense = expenses.reduce((s, r) => s + r.amount, 0)
@@ -36,7 +38,7 @@ async function getDashboardData() {
   }
 
   const categories = [...categoryTotals].sort((a, b) => b[1] - a[1])
-  return { income, expense, balance: income - expense, categories, monthStart: range.start }
+  return { income, expense, balance: income - expense + otherCash, categories, monthStart: range.start }
 }
 
 export default async function DashboardPage() {

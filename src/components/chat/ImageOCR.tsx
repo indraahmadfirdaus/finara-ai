@@ -50,10 +50,8 @@ export default function ImageOCR({ onResult, disabled }: ImageOCRProps) {
     try {
       const { createWorker } = await import('tesseract.js')
       const worker = await createWorker('ind+eng', 1, { logger: () => {} })
-      const { data: { text } } = await worker.recognize(file)
-      await worker.terminate()
-
-      const cleaned = text.replace(/\s+/g, ' ').trim()
+      const { data: { text } } = await worker.recognize(file).finally(() => worker.terminate())
+      const cleaned = text.replace(/[^\S\r\n]+/g, ' ').trim()
       if (!cleaned) {
         setStatus('error')
         return
