@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import PublicHeader from "@/components/layout/PublicHeader";
 import MascotOrb from "@/components/landing/MascotOrb";
@@ -50,6 +51,7 @@ function LoginContent() {
             )}
             {loading ? "Mengarahkan..." : "Masuk dengan Google"}
           </button>
+          <Link href="/privacy" className="finara-text-link mt-1">Kebijakan Privasi</Link>
         </section>
       </main>
     </div>
