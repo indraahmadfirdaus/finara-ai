@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { date, id, money, month, period, transactionType } from './operations.ts'
 import { getMonthKey, getMonthRange, getPeriodRange, getTodayKey, shiftDateKey } from '../utils/date.ts'
+import { ASSET_TYPES, getMaintenanceOptions, MAINTENANCE_CATEGORIES } from '../assets/categories.ts'
 
 const search = z.string().trim().min(1).max(120)
 const rangeFields = {
@@ -20,14 +21,15 @@ export const readSchemas = {
   get_budgets: z.strictObject({ month: month.optional() }),
   get_goals: z.strictObject({ id: id.optional(), name: search.optional() }),
   get_debts: z.strictObject({ type: z.enum(['owe', 'lent', 'all']).optional(), unsettled: z.boolean().optional(), id: id.optional(), person: search.optional(), amount: money.optional() }),
-  get_assets: z.strictObject({ type: z.enum(['bank', 'investment', 'property', 'vehicle', 'other', 'all']).optional(), id: id.optional(), name: search.optional() }),
+  get_assets: z.strictObject({ type: z.enum([...ASSET_TYPES, 'all']).optional(), id: id.optional(), name: search.optional(), maintenance_only: z.boolean().optional() }),
+  get_asset_maintenance: z.strictObject({ asset_id: id }),
   get_insights: z.strictObject({ period: z.enum(['week', 'month']).optional() }),
   get_transaction_operations: z.strictObject({}),
   simulate_savings: z.strictObject({ target: money, current: z.int().nonnegative(), monthly: money }),
 }
 
 type ReadName = keyof typeof readSchemas
-export type Card = { kind: 'transaction' | 'summary' | 'budget' | 'goal' | 'debt' | 'asset'; data: object }
+export type Card = { kind: 'transaction' | 'summary' | 'budget' | 'goal' | 'debt' | 'asset' | 'maintenance'; data: object }
 export type ReadResult = { data: unknown; cards?: Card[] }
 type Tx = { id: string; amount: number; category: string; note: string | null; type: 'income' | 'expense'; date: string; movement?: 'ordinary' | 'transfer' | 'asset_purchase' | 'debt_principal' }
 
@@ -188,21 +190,41 @@ export function createFinancialReads(db: SupabaseClient, userId: string, session
       case 'get_assets': {
         const args = readSchemas.get_assets.parse(raw)
         const typeFilter = args.type && args.type !== 'all' ? args.type : undefined
-        const filtered = Boolean(typeFilter || args.id || args.name)
+        const filtered = Boolean(typeFilter || args.id || args.name || args.maintenance_only)
         const [assets, debts] = await Promise.all([
-          all<{ value: number; name: string }>(() => {
+          all<{ id: string; value: number; name: string; type: typeof ASSET_TYPES[number] }>(() => {
             let query = active('assets')
             if (typeFilter) query = query.eq('type', typeFilter)
             if (args.id) query = query.eq('id', args.id)
+            if (args.maintenance_only) query = query.in('type', ASSET_TYPES.filter(type => getMaintenanceOptions(type)))
             return query
           }),
           filtered ? [] : all<{ amount: number }>(() => owned('debts').eq('type', 'owe').eq('settled', false)),
         ])
-        const rows = args.name ? assets.filter(asset => asset.name.toLowerCase() === args.name?.toLowerCase()) : assets
+        const term = args.name?.toLowerCase()
+        const exact = term ? assets.filter(asset => asset.name.toLowerCase() === term) : assets
+        const rows = args.maintenance_only && term && !exact.length
+          ? assets.filter(asset => asset.name.toLowerCase().includes(term)) : exact
         const totalAssets = sum(rows.map(row => amount(row.value)))
         const totalDebts = sum(debts.map(row => amount(row.amount)))
         const net = filtered ? {} : { totalDebts, netWorth: amount(totalAssets - totalDebts) }
+        if (args.maintenance_only) {
+          const maintenance_categories = Object.fromEntries(rows.map(asset => [asset.id,
+            (getMaintenanceOptions(asset.type)?.categories ?? []).map(key => ({ id: key, label: MAINTENANCE_CATEGORIES[key] })),
+          ]))
+          return { data: { assets: rows, maintenance_categories } }
+        }
         return { data: { assets: rows, totalAssets, ...net }, cards: [{ kind: 'asset', data: { items: rows.slice(0, 20), total: totalAssets } }] }
+      }
+      case 'get_asset_maintenance': {
+        const { asset_id } = readSchemas.get_asset_maintenance.parse(raw)
+        const { data: asset } = await active('assets').eq('id', asset_id).maybeSingle().throwOnError()
+        if (!asset) return { data: { asset: null } }
+        const { data } = await db.rpc('get_asset_maintenance', {
+          p_asset_id: asset_id, p_offset: 0, p_available: false, p_query: '',
+        }).throwOnError()
+        const history = { ...data, asset_id, asset_name: asset.name, entries: data.entries.slice(0, 5) }
+        return { data: history, cards: [{ kind: 'maintenance', data: history }] }
       }
       case 'get_transaction_operations': {
         readSchemas.get_transaction_operations.parse(raw)

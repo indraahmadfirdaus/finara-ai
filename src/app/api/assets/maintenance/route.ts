@@ -31,8 +31,12 @@ const purchaseRequest = z.strictObject({
 
 function databaseError(code: string | undefined) {
   if (code === 'P0002') return NextResponse.json({ error: 'Aset atau transaksi sudah tidak tersedia.' }, { status: 404 })
-  if (code === '23505') return NextResponse.json({ error: 'Transaksi sudah terhubung ke perawatan aset.' }, { status: 409 })
+  if (code === '23505' || code === 'P0409') return NextResponse.json({ error: 'Transaksi sudah terhubung ke perawatan aset.' }, { status: 409 })
   if (code === '22023') return NextResponse.json({ error: 'Permintaan perawatan tidak valid atau sudah dipakai.' }, { status: 409 })
+  if (code && ['PGRST202', '42P01', '42703', '42883'].includes(code)) {
+    return NextResponse.json({ error: 'Fitur perawatan belum aktif di database Finara.' }, { status: 503 })
+  }
+  console.error('Finara asset maintenance request failed', code)
   return NextResponse.json({ error: 'Data perawatan belum bisa diproses.' }, { status: 500 })
 }
 

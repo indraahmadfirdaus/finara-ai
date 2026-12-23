@@ -4,12 +4,15 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { PGlite } from '@electric-sql/pglite'
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
+import { createClient } from '@supabase/supabase-js'
 import { buildPlan } from '../src/lib/chat/plan.ts'
+import { createFinancialReads } from '../src/lib/chat/financialReads.ts'
 import { commitPlan, receiptCard } from '../src/lib/chat/financialWrites.ts'
 
 const schemaUrl = new URL('../supabase/schema.sql', import.meta.url)
 const migrationUrl = new URL('../supabase/migrations/005_chat_engine.sql', import.meta.url)
 const maintenanceMigrationUrl = new URL('../supabase/migrations/006_asset_maintenance.sql', import.meta.url)
+const chatMaintenanceMigrationUrl = new URL('../supabase/migrations/007_chat_asset_maintenance.sql', import.meta.url)
 
 test('financial migration commits real rows, rolls back errors and scopes requests', async t => {
   const db = new PGlite({ extensions: { pgcrypto } })
@@ -29,14 +32,18 @@ test('financial migration commits real rows, rolls back errors and scopes reques
   const schema = await readFile(schemaUrl, 'utf8')
   const migration = await readFile(migrationUrl, 'utf8')
   const maintenanceMigration = await readFile(maintenanceMigrationUrl, 'utf8')
-  const [preMaintenance, includedMaintenance] = schema.split('-- Asset maintenance (migration 006)\n')
+  const chatMaintenanceMigration = await readFile(chatMaintenanceMigrationUrl, 'utf8')
+  const [preChatMaintenance, includedChatMaintenance] = schema.split('-- Chat asset maintenance (migration 007)\n')
+  const [preMaintenance, includedMaintenance] = preChatMaintenance.split('-- Asset maintenance (migration 006)\n')
   const [baseline, includedMigration] = preMaintenance.split('-- Finara AI Engine V2 (migration 005)\n')
   assert.equal(includedMigration, migration)
   assert.equal(includedMaintenance, maintenanceMigration)
+  assert.equal(includedChatMaintenance, chatMaintenanceMigration)
   await db.exec(baseline)
   await db.exec(migration)
   await db.exec('grant select, insert, update, delete on all tables in schema public to authenticated')
   await db.exec(maintenanceMigration)
+  await db.exec(chatMaintenanceMigration)
   await db.exec('set role authenticated')
   const as = user => db.query("select set_config('request.jwt.claim.sub', $1, false)", [user])
   const session = randomUUID()
@@ -159,6 +166,7 @@ test('financial migration commits real rows, rolls back errors and scopes reques
     const oldExpense = (await commit([add('ban lama', 200_000, 'expense', { date: '2026-05-12', category: 'Transportasi' })]))
       .receipts[0].row.id
     assert.deepEqual((await read(vehicle, { available: true, query: 'ban lama' })).entries.map(row => row.transaction_id), [oldExpense])
+    assert.ok((await read(vehicle, { available: true })).entries.some(row => row.transaction_id === oldExpense))
 
     const service = { amount: 450_000, note: 'ganti oli', date: '2026-07-09', category: 'Transportasi' }
     const request = randomUUID()
@@ -170,7 +178,7 @@ test('financial migration commits real rows, rolls back errors and scopes reques
     assert.equal((await transactions()).rows.filter(row => row.note === 'ganti oli').length, 1)
 
     const oldLink = await record(vehicle, { category: 'tires', transaction: oldExpense })
-    await assert.rejects(record(home, { transaction: oldExpense }), { code: '23505' })
+    await assert.rejects(record(home, { transaction: oldExpense }), { code: 'P0409' })
     await assert.rejects(record(bank, { expense: service }), { code: 'P0002' })
     const history = await read(vehicle)
     assert.equal(history.purchase_price, 120_000_000)
@@ -200,6 +208,54 @@ test('financial migration commits real rows, rolls back errors and scopes reques
     await record(home, { category: 'parts', transaction: oldExpense })
     await commit([{ name: 'delete_asset', args: { id: home } }])
     assert.equal((await read(vehicle, { available: true, query: 'ban lama' })).entries.length, 1)
+  })
+
+  await t.test('chat saves maintenance receipts, reuses existing expenses and rejects stale selections', async () => {
+    const asset = (await commit([{ name: 'add_asset', args: { name: 'Rumah chat', type: 'property', value: 0 } }])).receipts[0].row
+    const roof = (await commit([add('cat atap', 120_000, 'expense', { category: 'Rumah' })])).receipts[0].row
+    const record = { name: 'record_asset_maintenance', args: {
+      asset_id: asset.id, category: 'repair', note: 'ganti keran', amount: 60_000, date: '2026-07-09',
+    } }
+    const link = { name: 'record_asset_maintenance', args: {
+      asset_id: asset.id, category: 'renovation', transaction_id: roof.id,
+    }, expected: roof }
+    const callKey = { userId: alice, session, request: randomUUID(), inputKey: 'chat-maintenance' }
+    const requestPlan = { mode: 'execute', operations: [record, link], reply: '' }
+    const outcome = await commitPlan(adapter, callKey, requestPlan)
+    assert.deepEqual(outcome.receipts.map(receipt => {
+      const card = receiptCard(receipt)
+      return [card.kind, card.data.asset_name, card.data.amount, card.data.linked]
+    }), [['maintenance', asset.name, 60000, false], ['maintenance', asset.name, 120000, true]])
+    assert.equal(outcome.receipts[1].row.transaction_id, roof.id)
+    assert.equal((await commitPlan(adapter, callKey, requestPlan)).replayed, true)
+    const newExpense = (await db.query("select id, source, category from transactions where note = 'ganti keran'")).rows
+    assert.deepEqual(newExpense, [{ id: outcome.receipts[0].row.transaction_id, source: 'chat', category: 'Rumah' }])
+    await assert.rejects(commit([{ ...link, expected: undefined }]), { code: '22023' })
+    await assert.rejects(commit([record, link]), { code: 'P0409' })
+    assert.equal((await db.query("select count(*)::int as count from transactions where note = 'ganti keran'")).rows[0].count, 1)
+    await commit([{ name: 'update_transaction', args: { id: roof.id, amount: 125_000 } }])
+    await assert.rejects(commit([link]), { code: 'P0002' })
+    const readClient = createClient('https://fixture.invalid', 'test-key', {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: async (input, init) => {
+        const url = new URL(input)
+        if (url.pathname === '/rest/v1/assets') {
+          assert.equal(url.searchParams.get('id'), 'eq.' + asset.id)
+          assert.equal(url.searchParams.get('user_id'), 'eq.' + alice)
+          return Response.json([asset])
+        }
+        assert.equal(url.pathname, '/rest/v1/rpc/get_asset_maintenance')
+        const args = JSON.parse(init.body)
+        const { rows } = await db.query('select get_asset_maintenance($1, $2, $3, $4) as result',
+          [args.p_asset_id, args.p_offset, args.p_available, args.p_query])
+        return Response.json(rows[0].result)
+      } },
+    })
+    const summary = await createFinancialReads(readClient, alice, session, new Date('2026-07-09Z'))
+      .read('get_asset_maintenance', { asset_id: asset.id })
+    assert.equal(summary.data.total, 185_000)
+    assert.equal(summary.cards[0].kind, 'maintenance')
+    assert.equal(summary.cards[0].data.asset_name, asset.name)
   })
 
   await as('')

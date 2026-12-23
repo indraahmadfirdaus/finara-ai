@@ -8,13 +8,14 @@ import GoalCard from './cards/GoalCard'
 import DebtCard from './cards/DebtCard'
 import BudgetCard from './cards/BudgetCard'
 import AssetCard from './cards/AssetCard'
+import MaintenanceCard from './cards/MaintenanceCard'
 
 interface StreamingTextProps {
   content: string
   isStreaming?: boolean
 }
 
-type CardType = 'transaction' | 'summary' | 'goal' | 'debt' | 'budget' | 'asset'
+type CardType = 'transaction' | 'summary' | 'goal' | 'debt' | 'budget' | 'asset' | 'maintenance'
 
 interface ParsedSegment {
   type: 'text' | 'table' | CardType
@@ -36,7 +37,7 @@ function stripStrayJson(content: string): string {
 export function parseContent(content: string): ParsedSegment[] {
   const segments: ParsedSegment[] = []
   // Match card blocks and markdown tables (lines starting with |)
-  const blockRegex = /```card:(transaction|summary|goal|debt|budget|asset)\n([\s\S]*?)```|((?:\|.+\|\n?)+)/g
+  const blockRegex = /```card:(transaction|summary|goal|debt|budget|asset|maintenance)\n([\s\S]*?)```|((?:\|.+\|\n?)+)/g
   let lastIndex = 0
   let match: RegExpExecArray | null
 
@@ -230,6 +231,7 @@ function renderCard(type: CardType, content: string) {
       case 'debt': return <DebtCard data={data} />
       case 'budget': return <BudgetCard data={data} />
       case 'asset': return <AssetCard data={data} />
+      case 'maintenance': return <MaintenanceCard data={data} />
     }
   } catch {
     return null

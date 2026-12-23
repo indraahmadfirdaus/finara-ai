@@ -28,6 +28,7 @@ const cardKinds: Record<OperationName, Card['kind'] | null> = {
   add_transaction: 'transaction', update_transaction: 'transaction', delete_transaction: 'transaction',
   set_budget: 'budget', add_goal: 'goal', deposit_goal: 'goal', add_debt: 'debt', settle_debt: 'debt',
   add_asset: 'asset', update_asset_value: 'asset', delete_asset: 'asset', undo_transaction: 'transaction', remember_category: null,
+  record_asset_maintenance: 'maintenance',
   delete_budget: null, delete_goal: null, update_asset: null,
 }
 

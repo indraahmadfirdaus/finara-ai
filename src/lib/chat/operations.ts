@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { getTodayKey, getMonthKey } from '../utils/date.ts'
-import { ASSET_TYPES } from '../assets/categories.ts'
+import { ASSET_TYPES, MAINTENANCE_CATEGORY_IDS } from '../assets/categories.ts'
 
 export const id = z.uuid().toLowerCase()
 export const date = z.iso.date()
@@ -11,6 +11,7 @@ const note = z.string().trim().max(1000)
 export const transactionType = z.enum(['income', 'expense'])
 const debtType = z.enum(['owe', 'lent'])
 const assetType = z.enum(ASSET_TYPES)
+const maintenanceCategory = z.enum(MAINTENANCE_CATEGORY_IDS)
 export const period = z.enum(['today', 'week', 'month', 'year'])
 export const navigation = z.enum(['/chat', '/dashboard', '/transactions', '/budgets', '/goals', '/debts', '/profile', '/assets'])
 
@@ -37,6 +38,13 @@ export const writeSchemas = {
   add_debt: z.strictObject({ person: name, amount: money, type: debtType, note: note.optional() }),
   settle_debt: z.strictObject({ id }),
   add_asset: z.strictObject({ name, type: assetType, value: z.int().nonnegative(), institution: z.string().trim().max(120).optional(), note: note.optional() }),
+  record_asset_maintenance: z.strictObject({
+    asset_id: id, category: maintenanceCategory, provider: name.optional(),
+    odometer: z.int().min(0).max(2_147_483_647).optional(),
+    transaction_id: id.optional(), note: note.min(1).optional(), amount: money.optional(), date: date.optional(),
+  }).refine(fields => fields.transaction_id
+    ? fields.amount === undefined && fields.note === undefined && fields.date === undefined
+    : fields.amount !== undefined && fields.note !== undefined),
   update_asset_value: z.strictObject({ id, value: z.int().nonnegative(), note: note.optional() }),
   delete_asset: z.strictObject({ id }),
   undo_transaction: z.strictObject({ id }),
@@ -63,6 +71,9 @@ export function parseOperation(key: WriteName, args: unknown, now: Date): Operat
   switch (key) {
     case 'add_transaction':
       return { name: key, args: { date: getTodayKey(now), ...parsed } }
+    case 'record_asset_maintenance':
+      return { name: key, args: 'transaction_id' in parsed && parsed.transaction_id
+        ? parsed : { date: getTodayKey(now), ...parsed } }
     case 'set_budget':
       return { name: key, args: { month: getMonthKey(now), ...parsed } }
     default:

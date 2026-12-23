@@ -4,6 +4,8 @@ import { navigation, isWriteName, parseOperation, turnEnvelope, type Operation }
 import { explicitAmounts } from './explicitAmounts.ts'
 import { reconcileReceipt } from './receipt.ts'
 import { formatIDR } from '../utils/currency.ts'
+import { getTodayKey } from '../utils/date.ts'
+import { ASSET_TYPES, getMaintenanceOptions, type AssetType } from '../assets/categories.ts'
 import type { Card, ReadResult } from './financialReads.ts'
 
 const MAX_ROUNDS = 6
@@ -29,7 +31,7 @@ const CONFIRM = /^(?:ya|iya|yap|yes|oke|ok|setuju|konfirmasi|lanjut|lanjutkan|ya
 const CANCEL = /^(?:batal|batalkan|tidak|nggak jadi|ga jadi|gak jadi|jangan lanjut)[.!]?$/i
 
 const WRITE_CLAIM = /(?:\b(?:sudah|udah|telah|berhasil)\s+(?:(?:aku|saya|kami)\s+)?(?:di\s*)?(?:catat|simpan|hapus|ubah|perbarui|lunasi|setor|tercatat|tersimpan|memperbarui|menghapus|mencatat|menyimpan|ditambahkan|dibuat)|\b(?:tercatat|tersimpan|terhapus|recorded|saved|deleted|updated)\b)/i
-const MUTATION_REQUEST = /^(?:tolong\s+)?(?:catat|simpan|tambah(?:kan)?|hapus|edit|ubah|koreksi|setor|lunasi|batalkan)\b/i
+const MUTATION_REQUEST = /^(?:tolong\s+)?(?:catat|simpan|tambah(?:kan)?|hapus|edit|ubah|koreksi|setor|lunasi|batalkan|hubung(?:kan)?|tautkan)\b/i
 const NON_ACTUAL = /^(?:tolong\s+)?(?:jangan|nggak usah|gak usah|ga usah|tidak perlu|seandainya|andaikan|misalnya|simulasikan)\b/i
 const MUTATION_INTENTS = new Set(['record', 'correct'])
 const targets = {
@@ -106,7 +108,8 @@ export async function buildPlan(options: {
         operations[0].args.receipt_key = receiptKey
       }
       const explicit = !receipt && !intents.includes('negation') && !intents.includes('hypothetical') &&
-        operations.every(op => op.name === 'add_transaction') ? explicitAmounts(input) : []
+        operations.every(op => op.name === 'add_transaction' ||
+          (op.name === 'record_asset_maintenance' && !op.args.transaction_id)) ? explicitAmounts(input) : []
       const proposedAmounts = operations.map(op => op.args.amount)
       const amountMismatch = explicit.some(amount => {
         const index = proposedAmounts.indexOf(amount)
@@ -118,6 +121,11 @@ export async function buildPlan(options: {
         throw new PlanError('Jumlah transaksi belum cocok dengan permintaan. Tidak ada perubahan data.')
       }
       if (canWrite && operations.length) {
+        const repeatedExpense = operations.some(({ name, args }) => name === 'record_asset_maintenance' && !args.transaction_id &&
+          operations.some(other => other.name === 'add_transaction' && other.args.type === 'expense' &&
+            other.args.amount === args.amount && other.args.date === args.date &&
+            String(other.args.note ?? '').toLowerCase() === String(args.note).toLowerCase()))
+        if (repeatedExpense) throw new PlanError('Biaya yang sama muncul dua kali dalam rencana. Tidak ada perubahan data.')
         const confirmation = Boolean(receipt) || operations.some(op => confirmTools.has(op.name))
         const preferencesOnly = operations.every(op => op.name === 'remember_category')
         const details = operations.map(op => {
@@ -142,7 +150,8 @@ export async function buildPlan(options: {
         return { ...noWrites(answer ? answer + '\n\nBelum ada perubahan data.' : 'Belum ada perubahan data.'), cards }
       }
       const partialWarning = failed.size && readCalls.length ? '\n\nSebagian data belum bisa dibaca.' : ''
-      return { ...noWrites((answer || 'Ada yang bisa kubantu?') + partialWarning), cards, page }
+      return { ...noWrites((answer || (cards.some(card => card.kind === 'maintenance')
+        ? 'Ini rincian perawatannya.' : 'Ada yang bisa kubantu?')) + partialWarning), cards, page }
     }
 
     callCount += calls.length
@@ -165,6 +174,29 @@ export async function buildPlan(options: {
             if (!row) throw new PlanError('Cari ID yang sesuai dari data terbaru terlebih dahulu.')
             if (table !== 'operations' && (confirmTools.has(call.name) || call.name === 'update_transaction')) operation.expected = row
             if (table === 'operations') operation.expected = row.transaction as Record<string, unknown>
+          }
+          if (call.name === 'record_asset_maintenance') {
+            const asset = resolved.get('assets:' + operation.args.asset_id)
+            if (!asset || !ASSET_TYPES.includes(asset.type as AssetType)) {
+              throw new PlanError('Cari satu aset yang sesuai terlebih dahulu.')
+            }
+            const options = getMaintenanceOptions(asset.type as AssetType)
+            if (!options?.categories.some(category => category === operation.args.category)) {
+              throw new PlanError('Pilih kategori perawatan yang tersedia untuk aset ini.')
+            }
+            if (operation.args.odometer !== undefined && asset.type !== 'vehicle') {
+              throw new PlanError('Odometer hanya tersedia untuk kendaraan.')
+            }
+            if (typeof operation.args.date === 'string' && operation.args.date > getTodayKey(now)) {
+              throw new PlanError('Tanggal pembayaran tidak bisa di masa depan.')
+            }
+            if (operation.args.transaction_id) {
+              const expense = resolved.get('transactions:' + operation.args.transaction_id)
+              if (!expense || expense.type !== 'expense' || (expense.movement && expense.movement !== 'ordinary')) {
+                throw new PlanError('Cari satu pengeluaran biasa yang sesuai sebelum menghubungkannya.')
+              }
+              operation.expected = expense
+            }
           }
           if (call.name === 'remember_category' && !/\b(?:ingat|preferensi|ke depannya|selalu)\b/i.test(input)) {
             throw new PlanError('Minta persetujuan untuk menyimpan preferensi.')

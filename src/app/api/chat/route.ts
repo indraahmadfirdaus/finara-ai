@@ -156,6 +156,7 @@ export async function POST(request: NextRequest) {
           console.error('Finara chat turn failed', key.request, errorCode(error) ?? (error instanceof Error ? error.name : 'unknown'))
           const code = errorCode(error)
           const message = error instanceof PlanError ? error.message
+            : code === 'P0409' ? 'Transaksi sudah terhubung ke perawatan aset. Pilih pengeluaran lain.'
             : code === '23505' ? 'Struk yang sama sudah ada. Tidak ada transaksi baru.'
             : code === 'P0002' ? 'Data sudah berubah atau tidak ditemukan. Tidak ada perubahan dari permintaan ini.'
             : 'Hasil belum dapat diverifikasi. Kirim ulang pesan yang sama untuk memeriksa hasilnya.'
