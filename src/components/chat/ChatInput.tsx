@@ -27,7 +27,7 @@ export default function ChatInput({ value, onChange, onSubmit, onStop, onScan, l
     <div className="chat-composer">
       <form className="chat-composer-form chat-width" onSubmit={e => { e.preventDefault(); onSubmit() }}>
         <ImageOCR disabled={loading} onResult={onScan} />
-        <label className="sr-only" htmlFor="chat-message">Pesan untuk Finara</label>
+        <label className="sr-only" htmlFor="chat-message">Pesan untuk Ino</label>
         <textarea
           id="chat-message"
           ref={field}

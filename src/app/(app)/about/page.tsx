@@ -49,7 +49,7 @@ export default function AboutPage() {
     <WorkspacePage title="Tentang Finara" back={{ href: '/profile', label: 'Profil' }}>
       <div className="workspace-reading">
         <p className="text-base leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-          Finara adalah asisten keuangan pribadi dalam Bahasa Indonesia. Catat transaksi lewat chat atau foto struk, lalu cek pengeluaran, anggaran, tabungan, aset, dan hutang di satu tempat.
+          Ino adalah teman ngobrol soal uang di Finara. Catat transaksi bareng Ino lewat pesan atau foto struk, lalu cek pengeluaran, anggaran, tabungan, aset, dan hutang di satu tempat.
         </p>
         <Link href="/chat" className="finara-text-link my-3">Buka obrolan <ArrowUpRight size={16} /></Link>
         <section className="workspace-section">

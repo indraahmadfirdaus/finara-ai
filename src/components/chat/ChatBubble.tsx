@@ -29,7 +29,7 @@ export default function ChatBubble({ message }: { message: Message }) {
   if (!message.content && !message.isTyping && !message.isStreaming) return null
   return (
     <article className="chat-assistant-message" aria-busy={message.isStreaming || message.isTyping || undefined}>
-      <span className="metadata">Finara</span>
+      <span className="metadata">Ino</span>
       {message.isTyping ? (
         <p className="text-sm" role="status" style={{ color: 'var(--text-secondary)' }}>Menyiapkan jawaban…</p>
       ) : <StreamingText content={message.content} isStreaming={message.isStreaming} />}

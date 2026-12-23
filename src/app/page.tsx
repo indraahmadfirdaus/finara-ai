@@ -23,7 +23,7 @@ export default function LandingPage() {
           <section id="section-hero" className={styles.hero}>
             <div className={styles.heroCopy}>
               <h1>Urus uang,<br />lewat obrolan<span>.</span></h1>
-              <p>Catat transaksi, pantau pengeluaran, dan sisihkan tabungan. Mulai dengan satu pesan.</p>
+              <p>Kenalin, Ino. Teman ngobrol soal uang di Finara yang bantu kamu catat transaksi dan pantau pengeluaran.</p>
               <div className={styles.actions}>
                 <Link href="/login" className="finara-button">Mulai pakai Finara <ArrowUpRight size={18} /></Link>
                 <a className="finara-text-link" href="#section-chat">Lihat contoh <ArrowDown size={16} /></a>
@@ -37,7 +37,7 @@ export default function LandingPage() {
 
           <section id="section-chat" className={styles.demoSection}>
             <div>
-              <h2>Tanya Finara<span>.</span></h2>
+              <h2>Tanya Ino<span>.</span></h2>
             </div>
             <div className={styles.demoPerch}>
               <LandingPerch name="demo" />
