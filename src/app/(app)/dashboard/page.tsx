@@ -1,10 +1,10 @@
 export const dynamic = 'force-dynamic'
 
-import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
-import { dashboardPeriods, getDashboardPeriod, summarizeDashboard } from '@/lib/dashboard/summary'
+import { getDashboardPeriod, summarizeDashboard } from '@/lib/dashboard/summary'
 import BalanceHero from '@/components/dashboard/BalanceHero'
 import InsightSection from '@/components/dashboard/InsightSection'
+import DashboardPeriodView from './DashboardPeriodView'
 import SpendingChartClient from './SpendingChartClient'
 import FinanceIllustration from '@/components/shared/FinanceIllustration'
 import '@/components/dashboard/dashboard.css'
@@ -49,23 +49,7 @@ export default async function DashboardPage({
   const range = rangeFormat.formatRange(new Date(period.range.start), new Date(period.range.end))
 
   return (
-    <div className="dash-page">
-      <header className="dash-title">
-        <h1>Ringkasan keuangan<span>.</span></h1>
-        <p className="metadata">{range}</p>
-        <nav className="finara-segments dash-periods" aria-label="Periode ringkasan keuangan">
-          {dashboardPeriods.map(option => (
-            <Link
-              key={option.id}
-              href={option.id === 'month' ? '/dashboard' : `/dashboard?period=${option.id}`}
-              aria-current={period.id === option.id ? 'true' : undefined}
-              scroll={false}
-            >
-              {option.label}
-            </Link>
-          ))}
-        </nav>
-      </header>
+    <DashboardPeriodView period={period.id} range={range}>
       <BalanceHero income={data?.income ?? 0} expense={data?.expense ?? 0} balance={data?.balance ?? 0} />
       <div className="dash-details">
         <InsightSection spending={data?.spending ?? []} spendingLabel={period.chartLabel}>
@@ -82,6 +66,6 @@ export default async function DashboardPage({
           </section>
         </InsightSection>
       </div>
-    </div>
+    </DashboardPeriodView>
   )
 }
