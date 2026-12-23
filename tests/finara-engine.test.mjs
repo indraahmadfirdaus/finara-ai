@@ -110,6 +110,38 @@ test('DB failures and tool-round limits fail before commit', async () => {
   await assert.rejects(plan('catat kopi', Array.from({ length: 6 }, () => toolRound(expense(25000, 'kopi')))), PlanError)
 })
 
+test('maintenance chat resolves one asset and one existing expense before linking', async () => {
+  const car = { id: randomUUID(), name: 'Mobil', type: 'vehicle' }
+  const service = { id: randomUUID(), type: 'expense', amount: 450_000, note: 'ganti oli', movement: 'ordinary' }
+  const find = toolRound(call('get_assets', { type: 'vehicle', maintenance_only: true }),
+    call('get_transactions', { description: service.note, type: 'expense' }))
+  const write = toolRound(call('record_asset_maintenance', { asset_id: car.id, category: 'routine', transaction_id: service.id }))
+  const read = async name => ({ data: name === 'get_assets' ? { assets: [car] } : { transactions: [service] } })
+  const result = await plan('hubungkan transaksi ganti oli ke mobil', [find, write, reply(['record'], 1)], { read })
+  assert.equal(result.operations[0].expected, service)
+  assert.equal(result.operations[0].args.amount, undefined)
+  await assert.rejects(plan('hubungkan transaksi ganti oli ke mobil', [find, write, reply(['record'], 1)], {
+    read: async name => name === 'get_assets' ? read(name) : { data: { transactions: [service, { ...service, id: randomUUID() }] } },
+  }), PlanError)
+  await assert.rejects(plan('hubungkan transaksi ganti oli ke mobil', [write, reply(['record'], 1)], { read }), PlanError)
+})
+
+test('maintenance chat validates asset categories and avoids duplicating a new expense', async () => {
+  const home = { id: randomUUID(), name: 'Rumah', type: 'property' }
+  const options = { read: async () => ({ data: { assets: [home] } }) }
+  const find = toolRound(call('get_assets', { type: 'property', maintenance_only: true }))
+  const record = { asset_id: home.id, category: 'repair', amount: 350_000, note: 'betulin atap' }
+  const prompt = 'catat betulin atap rumah 350rb'
+  const result = await plan(prompt, [find, toolRound(call('record_asset_maintenance', record)), reply(['record'], 1)], options)
+  assert.equal(result.operations[0].args.date, '2026-08-01')
+  for (const invalid of [{ category: 'tires' }, { date: '2026-08-02' }, { amount: 50_000 }, { odometer: 40_000 }]) {
+    await assert.rejects(plan(prompt, [find, toolRound(call('record_asset_maintenance', { ...record, ...invalid })),
+      reply(['record'], 1)], options), PlanError)
+  }
+  await assert.rejects(plan(prompt, [find, toolRound(call('record_asset_maintenance', record), expense(350_000, record.note)),
+    reply(['record'], 2)], options), PlanError)
+})
+
 test('receipt totals reconcile without treating tender and change as expenses', async () => {
   const text = 'Subtotal 25.000\nDiskon 5.000\nPPN 2.000\nGrand Total Rp 22.000\nTunai 50.000\nKembalian 28.000'
   assert.deepEqual(reconcileReceipt(text), { ok: true, total: 22000 })

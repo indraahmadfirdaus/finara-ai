@@ -12,6 +12,7 @@ export const MAINTENANCE_CATEGORIES = {
   other: 'Lainnya',
 } as const
 export type MaintenanceCategory = keyof typeof MAINTENANCE_CATEGORIES
+export const MAINTENANCE_CATEGORY_IDS = Object.keys(MAINTENANCE_CATEGORIES) as MaintenanceCategory[]
 
 const MAINTENANCE_BY_TYPE: Partial<Record<AssetType, {
   categories: readonly MaintenanceCategory[]

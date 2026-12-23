@@ -23,7 +23,7 @@ export function replaceCardsWithReferences(text: string): string {
   return text.replace(CARD_BLOCK_REGEX, block => {
     const firstLine = block.indexOf('\n')
     const type = block.slice(8, firstLine).trim()
-    if (!['transaction', 'budget', 'goal', 'debt', 'asset'].includes(type)) return '[kartu ditampilkan]'
+    if (!['transaction', 'budget', 'goal', 'debt', 'asset', 'maintenance'].includes(type)) return '[kartu ditampilkan]'
     try {
       const row = JSON.parse(block.slice(firstLine + 1, -3).trim())
       if (typeof row?.id === 'string' && /^[0-9a-f-]{36}$/i.test(row.id)) {
