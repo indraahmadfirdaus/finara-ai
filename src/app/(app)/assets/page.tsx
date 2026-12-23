@@ -254,10 +254,10 @@ export default function AssetsPage() {
                                     whileTap={{ scale: 0.9 }}
                                     onClick={() => handleShowLogs(asset)}
                                     aria-label={`Riwayat nilai ${asset.name}`}
-                                    className="p-1 rounded-lg"
+                                    className="icon-button"
                                     style={{ background: 'var(--bg-surface)' }}
                                   >
-                                    <Clock size={11} style={{ color: 'var(--text-muted)' }} />
+                                    <Clock size={17} aria-hidden="true" />
                                   </motion.button>
                                   <motion.button
                                     whileTap={{ scale: 0.9 }}
@@ -394,7 +394,7 @@ export default function AssetsPage() {
                   {log.note && (
                     <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{log.note}</p>
                   )}
-                  <p className="text-[10px] mt-1" style={{ color: 'var(--text-muted)' }}>
+                  <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
                     {formatDate(log.created_at)}
                   </p>
                 </div>

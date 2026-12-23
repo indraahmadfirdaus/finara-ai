@@ -128,16 +128,18 @@ export default function DebtsPage() {
           <div><dt>Piutang aktif</dt><dd className="workspace-value" style={{ color: 'var(--success)' }}>{loading || loadError ? '\u2014' : formatIDR(totalLent)}</dd></div>
         </dl>
         {/* Tabs */}
-        <div className="flex relative mb-4">
+        <div className="finara-segments mb-4" role="group" aria-label="Status hutang dan piutang">
           {(['owe', 'lent', 'settled'] as TabType[]).map((t) => (
-            <button key={t} aria-pressed={tab === t} onClick={() => { if (t === 'settled' && tab !== t) { setSettledLoading(true); setSettledError(false) }; setTab(t) }} className="relative flex-1 py-2 text-xs font-semibold transition-colors"
-              style={{ color: tab === t ? 'var(--accent-light)' : 'var(--text-muted)' }}>
+            <motion.button key={t} type="button" whileTap={{ scale: .97 }} aria-pressed={tab === t}
+              onClick={() => {
+                if (t === 'settled' && tab !== t) {
+                  setSettledLoading(true)
+                  setSettledError(false)
+                }
+                setTab(t)
+              }}>
               {TAB_LABELS[t]}
-              {tab === t && (
-                <motion.div layoutId="debt-tab-pill" className="absolute bottom-0 left-0 right-0 h-0.5 rounded-full"
-                  style={{ background: 'var(--button-bg)', color: 'var(--button-text)' }} transition={{ type: 'spring', stiffness: 400, damping: 30 }} />
-              )}
-            </button>
+            </motion.button>
           ))}
         </div>
 
