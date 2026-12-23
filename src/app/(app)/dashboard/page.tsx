@@ -1,60 +1,74 @@
 export const dynamic = 'force-dynamic'
 
+import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
-import { getPeriodRange } from '@/lib/utils/date'
+import { dashboardPeriods, getDashboardPeriod, summarizeDashboard } from '@/lib/dashboard/summary'
 import BalanceHero from '@/components/dashboard/BalanceHero'
 import InsightSection from '@/components/dashboard/InsightSection'
 import SpendingChartClient from './SpendingChartClient'
 import FinanceIllustration from '@/components/shared/FinanceIllustration'
 import '@/components/dashboard/dashboard.css'
 
-async function getDashboardData() {
+const pageSize = 1000
+const rangeFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeZone: 'UTC' })
+
+async function getDashboardData(period: ReturnType<typeof getDashboardPeriod>) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return null
 
-  const userId = user?.id
-  if (!userId) return null
+  const { range } = period
+  const rows: Parameters<typeof summarizeDashboard>[0] = []
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabase
+      .from('transactions')
+      .select('amount, type, category, movement, date')
+      .eq('user_id', user.id)
+      .gte('date', range.start)
+      .lte('date', range.end)
+      .is('deleted_at', null)
+      .order('date')
+      .order('id')
+      .range(offset, offset + pageSize - 1)
 
-  const range = getPeriodRange('month')
-
-  const { data: txRows } = await supabase
-    .from('transactions')
-    .select('amount, type, category, movement')
-    .eq('user_id', userId)
-    .gte('date', range.start)
-    .lte('date', range.end)
-    .is('deleted_at', null)
-
-  const rows = (txRows ?? []).filter(row => row.movement === 'ordinary')
-  const otherCash = (txRows ?? []).filter(row => row.movement === 'asset_purchase' || row.movement === 'debt_principal')
-    .reduce((sum, row) => sum + (row.type === 'income' ? row.amount : -row.amount), 0)
-  const income = rows.filter(r => r.type === 'income').reduce((s, r) => s + r.amount, 0)
-  const expenses = rows.filter(r => r.type === 'expense')
-  const expense = expenses.reduce((s, r) => s + r.amount, 0)
-  const categoryTotals = new Map<string, number>()
-  for (const row of expenses) {
-    const category = row.category || 'Tanpa kategori'
-    categoryTotals.set(category, (categoryTotals.get(category) ?? 0) + row.amount)
+    if (error) throw new Error('Ringkasan keuangan belum bisa dimuat.')
+    rows.push(...data)
+    if (data.length < pageSize) break
   }
 
-  const categories = [...categoryTotals].sort((a, b) => b[1] - a[1])
-  return { income, expense, balance: income - expense + otherCash, categories, monthStart: range.start }
+  return summarizeDashboard(rows, period.id, range)
 }
 
-export default async function DashboardPage() {
-  const data = await getDashboardData()
-  const month = data && new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric', timeZone: 'UTC' })
-    .format(new Date(data.monthStart))
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ period?: string | string[] }>
+}) {
+  const period = getDashboardPeriod((await searchParams).period)
+  const data = await getDashboardData(period)
+  const range = rangeFormat.formatRange(new Date(period.range.start), new Date(period.range.end))
 
   return (
     <div className="dash-page">
       <header className="dash-title">
         <h1>Ringkasan keuangan<span>.</span></h1>
-        <p className="metadata">{month ?? 'Bulan ini'}</p>
+        <p className="metadata">{range}</p>
+        <nav className="finara-segments dash-periods" aria-label="Periode ringkasan keuangan">
+          {dashboardPeriods.map(option => (
+            <Link
+              key={option.id}
+              href={option.id === 'month' ? '/dashboard' : `/dashboard?period=${option.id}`}
+              aria-current={period.id === option.id ? 'true' : undefined}
+              scroll={false}
+            >
+              {option.label}
+            </Link>
+          ))}
+        </nav>
       </header>
       <BalanceHero income={data?.income ?? 0} expense={data?.expense ?? 0} balance={data?.balance ?? 0} />
       <div className="dash-details">
-        <InsightSection>
+        <InsightSection spending={data?.spending ?? []} spendingLabel={period.chartLabel}>
           <section className="dash-section" aria-labelledby="dash-categories">
             <h2 id="dash-categories">Pengeluaran per kategori</h2>
             {data?.categories.length ? (
@@ -62,7 +76,7 @@ export default async function DashboardPage() {
             ) : (
               <div className="dash-empty">
                 <FinanceIllustration concept="receipt" />
-                <p>Belum ada pengeluaran bulan ini.</p>
+                <p>Belum ada pengeluaran pada periode ini.</p>
               </div>
             )}
           </section>
