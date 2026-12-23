@@ -17,12 +17,13 @@ function LoginContent() {
     setLoading(true);
     try {
       const supabase = createClient();
-      await supabase.auth.signInWithOAuth({
+      // Keep the callback on the origin that owns the PKCE verifier cookie.
+      const redirectTo = new URL("/auth/callback?next=/chat", window.location.origin);
+      const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
-        options: {
-          redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback?next=/chat`,
-        },
+        options: { redirectTo: redirectTo.href },
       });
+      if (error) throw error;
     } catch {
       setLoading(false);
       setError("Gagal terhubung. Coba lagi.");
