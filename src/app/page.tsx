@@ -59,7 +59,11 @@ export default function LandingPage() {
 
       <footer className={styles.footer}>
         <Link href="/" className="finara-wordmark" aria-label="Finara, beranda">finara<span>.</span></Link>
-        <div><a href="#fitur">Fitur</a><Link href="/support">Dukung Dev</Link></div>
+        <div className="flex-wrap justify-end">
+          <a href="#fitur">Fitur</a>
+          <Link href="/support">Dukung Dev</Link>
+          <Link href="/privacy">Privasi</Link>
+        </div>
       </footer>
     </div>
   )
