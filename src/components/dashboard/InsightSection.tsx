@@ -9,11 +9,12 @@ import BudgetProgress, { type BudgetItem } from './BudgetProgress'
 import MascotOrb from '@/components/landing/MascotOrb'
 import { formatCompactIDR, formatIDR } from '@/lib/utils/currency'
 import type { InsightResponse } from '@/lib/dashboard/insightTypes'
-import type { AnalyticsResponse, BudgetLinePoint, DailyBarItem } from '@/app/api/dashboard/analytics/route'
+import type { SpendingBar } from '@/lib/dashboard/summary'
+import type { AnalyticsResponse, BudgetLinePoint } from '@/app/api/dashboard/analytics/route'
 
-function SpendingChart({ items }: { items: DailyBarItem[] }) {
+function SpendingChart({ items }: { items: SpendingBar[] }) {
   return (
-    <ul className="dash-spending" aria-label="Pengeluaran harian">
+    <ul className="dash-spending" aria-label="Grafik pengeluaran pada periode terpilih">
       {items.map(item => (
         <li key={item.label} aria-label={`${item.label}, ${formatIDR(item.value)}`} title={formatIDR(item.value)}>
           <span className="dash-chart-value">{item.value > 0 ? formatCompactIDR(item.value).replace(/^Rp\s*/, '') : '–'}</span>
@@ -45,7 +46,11 @@ function BudgetTrend({ points }: { points: BudgetLinePoint[] }) {
   )
 }
 
-function Trends({ data }: { data: AnalyticsResponse | null }) {
+function Trends({ spending, spendingLabel, budget }: {
+  spending: SpendingBar[]
+  spendingLabel: string
+  budget: BudgetLinePoint[] | undefined
+}) {
   const [view, setView] = useState<'spending' | 'budget'>('spending')
   return (
     <section className="dash-section" aria-labelledby="dash-trend">
@@ -54,15 +59,28 @@ function Trends({ data }: { data: AnalyticsResponse | null }) {
         <motion.button type="button" aria-pressed={view === 'spending'} whileTap={{ scale: .97 }} onClick={() => setView('spending')}>Pengeluaran</motion.button>
         <motion.button type="button" aria-pressed={view === 'budget'} whileTap={{ scale: .97 }} onClick={() => setView('budget')}>Tren anggaran</motion.button>
       </div>
-      <p className="dash-description">{view === 'spending' ? '7 hari terakhir' : 'Penggunaan per minggu terhadap batas bulanan'}</p>
-      {data?.has_data ? (
-        view === 'spending' ? <SpendingChart items={data.daily_bar} /> : <BudgetTrend points={data.budget_line} />
-      ) : <p className="dash-description">{data ? 'Belum ada data pengeluaran bulan ini.' : 'Grafik belum tersedia.'}</p>}
+      {view === 'spending' ? (
+        <>
+          <p className="dash-description">{spendingLabel}</p>
+          {spending.some(item => item.value > 0)
+            ? <SpendingChart items={spending} />
+            : <p className="dash-description">Belum ada pengeluaran pada periode ini.</p>}
+        </>
+      ) : (
+        <>
+          <p className="dash-description">Penggunaan anggaran per minggu bulan ini</p>
+          {budget ? <BudgetTrend points={budget} /> : <p className="dash-description">Grafik anggaran belum tersedia.</p>}
+        </>
+      )}
     </section>
   )
 }
 
-export default function InsightSection({ children }: { children: ReactNode }) {
+export default function InsightSection({ children, spending, spendingLabel }: {
+  children: ReactNode
+  spending: SpendingBar[]
+  spendingLabel: string
+}) {
   const [insight, setInsight] = useState<InsightResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [analytics, setAnalytics] = useState<AnalyticsResponse | null>(null)
@@ -111,7 +129,7 @@ export default function InsightSection({ children }: { children: ReactNode }) {
   return (
     <>
       <div className="dash-detail-grid">
-        <Trends data={analytics} />
+        <Trends spending={spending} spendingLabel={spendingLabel} budget={analytics?.budget_line} />
         {children}
       </div>
       <div className="dash-detail-grid">
@@ -126,7 +144,10 @@ export default function InsightSection({ children }: { children: ReactNode }) {
           <div className="dash-section-head">
             <div className="flex items-center gap-2">
               <MascotOrb size={40} state={loading ? 'thinking' : hasInsights ? 'idle' : 'error'} />
-              <h2 id="dash-insight">Insight Finara</h2>
+              <div>
+                <h2 id="dash-insight">Insight Finara</h2>
+                <p className="metadata">Bulan ini</p>
+              </div>
             </div>
             <button className="icon-button" disabled={loading} type="button" aria-label="Perbarui insight" title="Perbarui insight" onClick={refresh}>
               <RotateCcw size={18} />

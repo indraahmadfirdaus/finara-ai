@@ -38,7 +38,7 @@
   border-radius: 12px;
   background: var(--bg-elevated);
 }
-.finara-segments button {
+.finara-segments :is(button, a) {
   display: flex;
   flex: 1 1 0;
   align-items: center;
@@ -55,14 +55,14 @@
   line-height: 1.2;
 }
 .finara-segments svg { flex: none; }
-.finara-segments button[aria-pressed="true"] {
+.finara-segments :is(button[aria-pressed="true"], a[aria-current="true"]) {
   border-color: var(--border);
   background: var(--bg-surface);
   color: var(--accent-light);
 }
-.finara-segments button:focus-visible { outline-offset: -2px; }
+.finara-segments :is(button, a):focus-visible { outline-offset: -2px; }
 @media (hover: hover) {
-  .finara-segments button[aria-pressed="false"]:hover { background: var(--accent-dim); color: var(--accent-light); }
+  .finara-segments :is(button[aria-pressed="false"], a:not([aria-current])):hover { background: var(--accent-dim); color: var(--accent-light); }
 }
 
 :focus-visible { outline: 2px solid var(--accent-light); outline-offset: 3px; }
