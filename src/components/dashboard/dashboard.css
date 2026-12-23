@@ -34,6 +34,13 @@
 .dash-categories li { border-bottom: 1px solid var(--border-light); padding-block: 10px; }
 .dash-categories p { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 3px 10px; font-size: .85rem; }
 .dash-categories strong { font-weight: 640; }
+.dash-category-label, .dash-category-amount { display: inline-flex; align-items: center; gap: 7px; min-width: 0; overflow-wrap: anywhere; }
+.dash-category-amount .metadata { color: var(--text-secondary); }
+.dash-category-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.dash-category-chart { position: relative; height: 192px; }
+.dash-category-chart-total { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; pointer-events: none; }
+.dash-category-chart-total strong { font-size: 1rem; font-weight: 680; }
+.dash-category-tooltip { padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-elevated); font-size: .8rem; }
 .dash-category-track { height: 4px; margin-top: 6px; border-radius: 2px; background: var(--bg-elevated); overflow: hidden; }
 .dash-category-track div { height: 100%; background: var(--accent); }
 .dash-empty { display: flex; align-items: center; gap: 10px; font-size: .875rem; color: var(--text-secondary); min-height: 100px; }

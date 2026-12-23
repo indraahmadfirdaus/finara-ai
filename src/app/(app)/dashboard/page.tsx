@@ -4,7 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { getPeriodRange } from '@/lib/utils/date'
 import BalanceHero from '@/components/dashboard/BalanceHero'
 import InsightSection from '@/components/dashboard/InsightSection'
-import { formatIDR } from '@/lib/utils/currency'
+import SpendingChartClient from './SpendingChartClient'
 import FinanceIllustration from '@/components/shared/FinanceIllustration'
 import '@/components/dashboard/dashboard.css'
 
@@ -58,16 +58,7 @@ export default async function DashboardPage() {
           <section className="dash-section" aria-labelledby="dash-categories">
             <h2 id="dash-categories">Pengeluaran per kategori</h2>
             {data?.categories.length ? (
-              <ul className="dash-categories">
-                {data.categories.map(([category, amount]) => (
-                  <li key={category}>
-                    <p><span>{category}</span><strong>{formatIDR(amount)}</strong></p>
-                    <div className="dash-category-track" aria-hidden="true">
-                      <div style={{ width: `${data.expense > 0 ? amount / data.expense * 100 : 0}%` }} />
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              <SpendingChartClient data={data.categories.map(([category, amount]) => ({ category, amount }))} />
             ) : (
               <div className="dash-empty">
                 <FinanceIllustration concept="receipt" />
