@@ -130,7 +130,7 @@ export default function HistoryDrawer({ open, onClose, onRestore }: HistoryDrawe
             animate={{ x: 0 }}
             exit={{ x: '-100%' }}
             transition={{ type: 'spring', stiffness: 380, damping: 36 }}
-            className="fixed left-0 top-0 bottom-0 z-50 w-80 max-w-[calc(100vw-28px)] flex flex-col"
+            className="chat-history fixed left-0 top-0 bottom-0 z-50 w-80 max-w-[calc(100vw-28px)] flex flex-col"
             style={{ background: 'var(--bg-surface)', borderRight: '1px solid var(--border-light)' }}
           >
             <div
@@ -144,11 +144,13 @@ export default function HistoryDrawer({ open, onClose, onRestore }: HistoryDrawe
                 </h2>
               </div>
               <button
+                type="button"
                 onClick={onClose}
-                className="w-8 h-8 rounded-xl flex items-center justify-center"
+                className="icon-button"
+                aria-label="Tutup riwayat chat"
                 style={{ background: 'var(--bg-elevated)', color: 'var(--text-secondary)' }}
               >
-                <X size={14} />
+                <X size={18} />
               </button>
             </div>
 
@@ -180,7 +182,7 @@ export default function HistoryDrawer({ open, onClose, onRestore }: HistoryDrawe
                       )
                       onClose()
                     }}
-                    className="flex-1 text-left px-5 py-3.5 transition-colors"
+                    className="min-w-0 flex-1 text-left px-5 py-3.5 transition-colors"
                     onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-elevated)')}
                     onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
                   >
@@ -195,9 +197,10 @@ export default function HistoryDrawer({ open, onClose, onRestore }: HistoryDrawe
                     </p>
                   </button>
                   <motion.button
+                    type="button"
                     whileTap={{ scale: 0.88 }}
                     onClick={(e) => handleDeleteSession(s.session_id, e)}
-                    className="p-2 mr-2 rounded-lg flex-shrink-0 transition-colors"
+                    className="icon-button mr-2 flex-shrink-0 transition-colors"
                     style={{ color: 'var(--text-muted)' }}
                     onMouseEnter={(e) => {
                       e.currentTarget.style.color = 'var(--danger)'
@@ -207,9 +210,9 @@ export default function HistoryDrawer({ open, onClose, onRestore }: HistoryDrawe
                       e.currentTarget.style.color = 'var(--text-muted)'
                       e.currentTarget.style.background = 'transparent'
                     }}
-                    title="Hapus sesi"
+                    aria-label="Hapus sesi"
                   >
-                    <Trash2 size={13} />
+                    <Trash2 size={17} />
                   </motion.button>
                 </div>
               ))}

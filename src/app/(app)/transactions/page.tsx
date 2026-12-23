@@ -273,7 +273,9 @@ export default function TransactionsPage() {
         <div className="flex flex-wrap gap-2">
           {/* Type toggle */}
           <div
-            className="flex rounded-xl p-0.5 gap-0.5"
+            className="transaction-types flex rounded-xl p-0.5 gap-0.5"
+            role="group"
+            aria-label="Jenis transaksi"
             style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}
           >
             {([
@@ -295,7 +297,7 @@ export default function TransactionsPage() {
                     : { color: 'var(--text-muted)' }
                 }
               >
-                <Icon size={12} />
+                <Icon size={15} aria-hidden="true" />
                 <span>{label}</span>
               </button>
             ))}
@@ -305,6 +307,7 @@ export default function TransactionsPage() {
           <div className="relative flex-1 min-w-0">
             <button
               onClick={() => { setShowCatPicker(v => !v); setShowDatePicker(false) }}
+              aria-expanded={showCatPicker}
               className="w-full flex items-center justify-between gap-1 px-3 py-2.5 rounded-xl text-xs font-semibold"
               style={
                 category !== 'all'
@@ -367,7 +370,7 @@ export default function TransactionsPage() {
             {activePeriodLabel}{category !== 'all' ? ` · ${category}` : ''}
             {txType !== 'all' ? ` · ${txType === 'income' ? 'Pemasukan' : 'Pengeluaran'}` : ''}
           </span>
-          <div className="flex items-center gap-3 text-xs font-semibold">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold">
             {txType !== 'expense' && (
               <span style={{ color: 'var(--success)' }}>+{formatIDR(income)}</span>
             )}
@@ -398,11 +401,11 @@ export default function TransactionsPage() {
           >
             {dateKeys.map((date) => (
               <div key={date}>
-                <div className="flex items-center justify-between mb-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                   <p className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
                     {formatRelative(date)}
                   </p>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     {(() => {
                       const incomeTotal = grouped[date]
                         .filter((tx) => tx.type === 'income')
@@ -551,7 +554,7 @@ export default function TransactionsPage() {
                         <Icon size={14} style={{ color: isSelected ? 'var(--accent-light)' : meta.color }} />
                       </div>
                       <span
-                        className="text-[10px] font-medium text-center leading-tight"
+                        className="text-xs font-medium text-center leading-tight break-words"
                         style={{ color: isSelected ? 'var(--accent-light)' : 'var(--text-muted)' }}
                       >
                         {cat.split(' ')[0]}

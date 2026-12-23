@@ -22,7 +22,6 @@ Key differences from older Next.js:
 | @supabase/ssr | ^0.12 |
 | openai | ^6 (used as DeepSeek SDK) |
 | lucide-react | ^1.21 |
-| recharts | ^3 |
 
 APIs within these packages may differ from training data. Check actual types before using.
 

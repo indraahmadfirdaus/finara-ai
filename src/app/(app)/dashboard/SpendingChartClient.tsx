@@ -1,27 +1,22 @@
 'use client'
 
-import dynamic from 'next/dynamic'
 import { useState } from 'react'
 import { motion } from 'framer-motion'
+import { ChartBar, ChartPie, Donut } from 'lucide-react'
+import SpendingChart from '@/components/dashboard/SpendingChart'
 import { formatIDR } from '@/lib/utils/currency'
-import { getCategoryMeta } from '@/lib/utils/categoryIcon'
-
-const SpendingChart = dynamic(() => import('@/components/dashboard/SpendingChart'), {
-  ssr: false,
-  loading: () => (
-    <div className="dash-category-chart grid place-items-center" aria-hidden="true">
-      <div className="shimmer size-36 rounded-full" />
-    </div>
-  ),
-})
 
 const views = [
-  { id: 'bar', label: 'Batang' },
-  { id: 'pie', label: 'Pie' },
-  { id: 'donut', label: 'Donat' },
+  { id: 'bar', label: 'Bar', icon: ChartBar },
+  { id: 'pie', label: 'Pie', icon: ChartPie },
+  { id: 'donut', label: 'Donat', icon: Donut },
 ] as const
 type View = typeof views[number]['id']
 
+const palette = [
+  'var(--accent)', 'var(--art-cover)', 'var(--art-gold)', 'var(--art-ink)',
+  'var(--art-edge)', 'var(--warning)', 'var(--art-indigo)', 'var(--art-line)',
+]
 const listVariants = { animate: { transition: { staggerChildren: 0.035 } } }
 const rowVariants = { initial: { opacity: 0, y: 3 }, animate: { opacity: 1, y: 0 } }
 const percent = new Intl.NumberFormat('id-ID', { style: 'percent', maximumFractionDigits: 1 })
@@ -32,39 +27,63 @@ export default function SpendingChartClient({
   data: { category: string; amount: number }[]
 }) {
   const [view, setView] = useState<View>('bar')
+  const [selected, setSelected] = useState<string | null>(null)
   const total = data.reduce((sum, entry) => sum + Math.max(entry.amount, 0), 0)
-  const items = data.map(entry => ({ ...entry, fill: getCategoryMeta(entry.category, 'expense').color }))
+  const items = data.map((entry, index) => ({
+    ...entry,
+    fill: palette[index % palette.length],
+    share: total > 0 ? Math.max(entry.amount, 0) / total : 0,
+  }))
   const activeView = total > 0 ? view : 'bar'
+  const slices = items.filter(entry => entry.share > 0)
+  const activeCategory = slices.some(item => item.category === selected) ? selected : null
+
+  function toggleCategory(category: string) {
+    setSelected(current => current === category ? null : category)
+  }
 
   return (
     <>
       {total > 0 && (
-        <div className="dash-tabs" role="group" aria-label="Tampilan grafik pengeluaran">
-          {views.map(({ id, label }) => (
-            <button key={id} type="button" aria-pressed={activeView === id} onClick={() => setView(id)}>{label}</button>
+        <div className="finara-segments dash-tabs" role="group" aria-label="Tampilan grafik pengeluaran">
+          {views.map(({ id, label, icon: Icon }) => (
+            <motion.button key={id} type="button" aria-pressed={activeView === id}
+              onClick={() => setView(id)} whileTap={{ scale: .97 }}>
+              <Icon size={18} aria-hidden="true" /> {label}
+            </motion.button>
           ))}
         </div>
       )}
-      {activeView !== 'bar' && <SpendingChart data={items.filter(entry => entry.amount > 0)} view={activeView} total={total} />}
+      {activeView !== 'bar' && (
+        <SpendingChart data={slices} view={activeView} total={total} selected={activeCategory} onSelect={toggleCategory} />
+      )}
       <motion.ul className="dash-categories" aria-label="Nominal pengeluaran per kategori"
-        variants={listVariants} initial="initial" animate="animate">
-        {items.map(({ category, amount, fill }) => {
-          const share = total > 0 ? Math.max(amount, 0) / total : 0
+        data-view={activeView} variants={listVariants} initial="initial" animate="animate">
+        {items.map(({ category, amount, fill, share }) => {
+          const values = (
+            <>
+              <span className="dash-category-label">
+                {activeView !== 'bar' && <span className="dash-category-dot" style={{ backgroundColor: share > 0 ? fill : 'var(--border)' }} aria-hidden="true" />}
+                {category}
+              </span>
+              <strong className="dash-category-amount">{formatIDR(amount)}</strong>
+              {total > 0 && (
+                <span className="dash-category-share">
+                  {share > 0 && share < .0005 ? `<${percent.format(.001)}` : percent.format(share)}
+                </span>
+              )}
+            </>
+          )
           return (
             <motion.li key={category} variants={rowVariants}>
-              <p>
-                <span className="dash-category-label">
-                  {activeView !== 'bar' && <span className="dash-category-dot" style={{ backgroundColor: fill }} aria-hidden="true" />}
-                  {category}
-                </span>
-                <span className="dash-category-amount">
-                  <strong>{formatIDR(amount)}</strong>
-                  {activeView !== 'bar' && <span className="metadata">{percent.format(share)}</span>}
-                </span>
-              </p>
+              {activeView !== 'bar' && share > 0 ? (
+                <button className="dash-category-row" type="button" aria-pressed={activeCategory === category}
+                  onClick={() => toggleCategory(category)}>{values}</button>
+              ) : <div className="dash-category-row" data-has-share={total > 0}>{values}</div>}
               {activeView === 'bar' && (
                 <div className="dash-category-track" aria-hidden="true">
-                  <div style={{ width: `${share * 100}%` }} />
+                  <motion.div initial={{ scaleX: 0 }} animate={{ scaleX: 1 }}
+                    style={{ width: `${share * 100}%`, background: fill }} />
                 </div>
               )}
             </motion.li>

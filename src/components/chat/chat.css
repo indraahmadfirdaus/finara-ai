@@ -56,15 +56,24 @@
   .chat-header .chat-mobile-support { display: none; }
 }
 @media (max-width: 1023px) {
-  .app-shell:has(.chat-workspace) { --chat-nav-height: calc(64px + env(safe-area-inset-bottom)); }
+  .app-shell:has(.chat-workspace) { --chat-nav-height: var(--app-nav-height); }
   .app-shell:has(.chat-workspace) .app-main { padding-bottom: var(--chat-nav-height); }
   .app-shell:has(.chat-workspace[data-keyboard-open]) { --chat-nav-height: 0px; }
   .app-shell:has(.chat-workspace[data-keyboard-open]) .app-bottom-nav { display: none; }
+  .chat-header h1 { font-size: 1.125rem; }
+  .chat-hints button, .chat-more-hints summary { min-height: 48px; font-size: .9375rem; }
+  .chat-user-message, .chat-assistant-message .text-\[0\.9375rem\] { font-size: 1rem; }
+  :is(.chat-assistant-message, .chat-user-message, .chat-history, .chat-composer-form) .text-sm { font-size: .9375rem; }
+  :is(.chat-assistant-message, .chat-history, .chat-composer-form) .text-xs, .chat-result .metadata { font-size: .875rem; }
+  .chat-result .text-\[10px\] { font-size: .75rem; }
+  .chat-jump { min-height: 44px; font-size: .875rem; }
+  .chat-workspace .chat-composer-form { border-radius: 12px; }
+  .chat-workspace .chat-composer-form .finara-button,
+  .chat-workspace .chat-composer-form > div:first-child > button { width: 44px; min-height: 44px; }
 }
 @media (max-width: 610px) {
   .chat-hints { grid-template-columns: repeat(2, 1fr); }
   .chat-welcome > .chat-hints button:last-child { grid-column: 1/-1; }
   .chat-welcome p { margin-bottom: 19px; }
   .chat-welcome-perch svg { width: 66px; height: 66px; }
-  .chat-header .icon-button { width: 40px; }
 }

@@ -42,16 +42,16 @@ export default function BottomNav() {
         <div className="mobile-nav-tabs">
           {pages.map(({ href, label, icon: Icon }) => (
             <Link key={href} href={href} aria-current={pathname === href ? 'page' : undefined}>
-              <Icon size={21} aria-hidden="true" />
+              <span className="mobile-nav-icon"><Icon size={22} aria-hidden="true" /></span>
               <span>{label}</span>
             </Link>
           ))}
           <button type="button" onClick={() => setOpenedOn(pathname)} aria-expanded={open} data-active={inList || open}>
-            <List size={21} aria-hidden="true" />
+            <span className="mobile-nav-icon"><List size={22} aria-hidden="true" /></span>
             <span>Daftar</span>
           </button>
           <Link href="/profile" aria-current={pathname === '/profile' ? 'page' : undefined}>
-            <User size={21} aria-hidden="true" />
+            <span className="mobile-nav-icon"><User size={22} aria-hidden="true" /></span>
             <span>Profil</span>
           </Link>
         </div>

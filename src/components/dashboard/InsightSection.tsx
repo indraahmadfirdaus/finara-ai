@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
+import { motion } from 'framer-motion'
 import { ArrowUpRight, RotateCcw } from 'lucide-react'
 import InsightCard from './InsightCard'
 import BudgetProgress, { type BudgetItem } from './BudgetProgress'
@@ -15,7 +16,7 @@ function SpendingChart({ items }: { items: DailyBarItem[] }) {
     <ul className="dash-spending" aria-label="Pengeluaran harian">
       {items.map(item => (
         <li key={item.label} aria-label={`${item.label}, ${formatIDR(item.value)}`} title={formatIDR(item.value)}>
-          <span className="dash-chart-value">{item.value > 0 ? formatCompactIDR(item.value) : '–'}</span>
+          <span className="dash-chart-value">{item.value > 0 ? formatCompactIDR(item.value).replace(/^Rp\s*/, '') : '–'}</span>
           <div className="dash-bar-slot" aria-hidden="true">
             <span data-peak={item.isMax} style={{ height: `${item.percent}%` }} />
           </div>
@@ -49,9 +50,9 @@ function Trends({ data }: { data: AnalyticsResponse | null }) {
   return (
     <section className="dash-section" aria-labelledby="dash-trend">
       <h2 id="dash-trend">Tren keuangan</h2>
-      <div className="dash-tabs" role="group" aria-label="Pilih grafik">
-        <button type="button" aria-pressed={view === 'spending'} onClick={() => setView('spending')}>Pengeluaran</button>
-        <button type="button" aria-pressed={view === 'budget'} onClick={() => setView('budget')}>Tren anggaran</button>
+      <div className="finara-segments dash-tabs" role="group" aria-label="Pilih grafik tren keuangan">
+        <motion.button type="button" aria-pressed={view === 'spending'} whileTap={{ scale: .97 }} onClick={() => setView('spending')}>Pengeluaran</motion.button>
+        <motion.button type="button" aria-pressed={view === 'budget'} whileTap={{ scale: .97 }} onClick={() => setView('budget')}>Tren anggaran</motion.button>
       </div>
       <p className="dash-description">{view === 'spending' ? '7 hari terakhir' : 'Penggunaan per minggu terhadap batas bulanan'}</p>
       {data?.has_data ? (
